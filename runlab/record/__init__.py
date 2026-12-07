@@ -99,16 +99,18 @@ def capital(words: str) -> str:
     return words[:1].upper() + words[1:]
 
 
-#: The two ways the page words a quantity: by its name or by its symbol (the switch in its header).
+#: The two ways a quantity is worded: by its name, as a chart is built and the command line draws
+#: it, or by its symbol, as the page shows and saves it (from 1.18; until then a switch in the
+#: page's header chose).
 WORDS = ("names", "symbols")
 
 
 @dataclasses.dataclass(frozen=True)
 class Quantity:
     """One quantity a project measures or sets, named once: ``key``, how it is found (kebab or
-    snake case, never shown); ``name`` and ``symbol``, the two words the page chooses between
-    ("State of charge", "SOC"), either of which may be left out, the other then shown both ways;
-    ``unit``, "" for none."""
+    snake case, never shown); ``name`` and ``symbol``, its two words ("State of charge", "SOC"):
+    the command line's stills show the name, the page the symbol, and either may be left out,
+    the other then shown both ways; ``unit``, "" for none."""
 
     key: str
     name: str = ""
@@ -199,7 +201,7 @@ class _Band:
 
 def ci(of: Any, level: float = 95) -> _Band:
     """A band's words, the ``level`` percent confidence interval of ``of``: a :class:`Role`
-    ("Estimate 95% CI"), a :class:`Quantity`, worded by the switch, or words in full."""
+    ("Estimate 95% CI"), a :class:`Quantity`, worded as its chart is, or words in full."""
     return _Band(of, float(level))
 
 
@@ -456,7 +458,7 @@ def bound_refs(bounds: Any, quantity: str | Quantity,
     """A panel's reference lines for ``quantity``'s ``[lower, upper]`` bounds, each a finite one
     (an infinite bound is no line), named with the quantity and its unit (CLAUDE.md: "A bound
     names the quantity it bounds, with its unit", D7): ``quantity`` its words and ``unit`` its
-    unit, or a :class:`Quantity`, which holds its unit and whose words follow the switch (0.25)."""
+    unit, or a :class:`Quantity`, which holds its unit and is worded as its chart is (0.25)."""
     held = [(side, float(v)) for side, v in zip(("Lower", "Upper"), np.asarray(bounds, dtype=float))
             if np.isfinite(v)]
     if isinstance(quantity, Quantity):

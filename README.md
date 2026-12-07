@@ -280,7 +280,7 @@ against one axis. Beyond its traces it may declare:
 | field | what it does |
 |---|---|
 | `refs`, `bands` | reference lines `(label, value)` and bands `(label, lo, hi)`; either may name the trace it belongs to as a last element, and wears that trace's colour |
-| `quantity`, `x_quantity` | the `Quantity` along each axis, which then writes the axis label ("word [unit]") and the title; a trace's label may be a quantity too. The words follow the page's Names / Symbols switch |
+| `quantity`, `x_quantity` | the `Quantity` along each axis, which then writes the axis label ("word [unit]") and the title; a trace's label may be a quantity too. The page words a quantity by its symbol, by its name where it has none; a still the command line draws, by its name |
 | `pooled` | the statistics its traces may be pooled by across runs, `("mean", "rms")` |
 | `averaged`, `mean_band` | how many independent draws each trace is a mean of, and `mean_band(n) -> (label, lo, hi)`, the band of a mean of `n` draws (or several, each naming its trace). Runs that differ only in their seed, pooled by their mean, are weighted by their draws and drawn inside the band of all of them |
 | `x_log`, `y_log` | a logarithmic axis |

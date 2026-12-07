@@ -238,7 +238,11 @@ def compare_count(rows: list[dict[str, Any]], runs: list[dict[str, Any]],
                   fields: list[dict[str, Any]]) -> str:
     """What the table holds: how many numbers under one run; under several, how many settings
     and numbers differ -- the settings counted whether or not the table shows them. Under one
-    run nothing is being compared, so it does not say that nothing differs."""
+    run nothing is being compared, so it does not say that nothing differs; under none it says
+    nothing (the developer, 2026-12-07: "0 numbers; tick another run to compare" stood over the
+    table's own "No run shown: tick one above")."""
+    if not runs:
+        return ""
     numbers = sum(1 for r in rows if r["kind"] == "number")
     if len(runs) < 2:
         return say_n("compare.alone", numbers)

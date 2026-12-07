@@ -84,6 +84,10 @@ _INDEX_COLUMNS = 3
 #: The compare table's settings choice: each choice's slot, and what it asks for (``view.SETTINGS``).
 _SETTINGS = {"compare.settings_none": "none", "compare.settings_differing": "differ",
              "compare.settings_all": "all"}
+#: How the page words a quantity (``record.WORDS``): by its symbol, by its name where it has none
+#: (the developer, 2026-12-07: "We will use only symbols"; the Names / Symbols switch, from 0.22,
+#: taken out in 1.18). A still the command line draws keeps the names.
+_WORDS = "symbols"
 
 
 def _shown_in_page(exc: BaseException) -> None:
@@ -632,9 +636,6 @@ class Lab:
         self._save_args: dict[int, tuple] = {}
         self._ranges: dict[str, Optional[tuple[list[Any], bool]]] = {}
         self._answer: Optional[Callable[[], None]] = None   # what the dialog's yes does
-        #: How the charts word a quantity, by name or by symbol (``record.WORDS``): the switch in
-        #: the header, kept in the address.
-        self.wording = "names"
         self._read_url()
 
         # -- header
@@ -647,11 +648,6 @@ class Lab:
         self.new_run_btn.on_click(lambda _e: self.open_drawer())
         self.refresh = _widget(pn.widgets.Button, label=say("header.refresh"), width=72)
         self.refresh.on_click(lambda _e: self.reload())
-        self.wording_choice = _tool(pn.widgets.RadioButtonGroup,
-                                    options={say("header.names"): "names",
-                                             say("header.symbols"): "symbols"},
-                                    value=self.wording)
-        self.wording_choice.param.watch(lambda e: self._on_wording(e.new), "value")
 
         # -- the left pane: the runs, the shown ones compared
         self.runs_count = _html("", style=_DIM, stylesheets=[skin.BAR_FILL])
@@ -896,15 +892,6 @@ class Lab:
         self.shown = [n for n in self.shown if n not in listed]
         self.render()
 
-    def _on_wording(self, value: str) -> None:
-        """The switch: every open chart and number card, the chart list and the compare table in
-        the other words, kept in the address."""
-        self.wording = value
-        self._draw_tabs()
-        self._draw_cards()
-        self._draw_compare()
-        self._draw_url()
-
     def _on_settings(self, value: str) -> None:
         self.settings_shown = value
         self._draw_compare()
@@ -917,7 +904,7 @@ class Lab:
             constants.append(getattr(record, "constants", None) if record is not None else None)
         rows = view.compare_rows(runs, self.form.fields, settings=self.settings_shown,
                                  constants=constants, declared=self._numbers_declared(),
-                                 words=self.wording)
+                                 words=_WORDS)
         self.compare_count.object = (f"<span style='{_DIM}'>"
                                      f"{html.escape(view.compare_count(rows, runs, self.form.fields))}"
                                      f"</span>")
@@ -1016,20 +1003,32 @@ class Lab:
     def _shown_drawable(self) -> list[dict[str, Any]]:
         return [self._drawable(run) for run in self.shown_runs()]
 
+    def _newest_drawable(self) -> list[dict[str, Any]]:
+        """The newest run that can be read, as :meth:`_drawable` gives it; none for a piece
+        without one."""
+        newest = next((run for run in self.runs() if not run["stale"]), None)
+        return [] if newest is None else [self._drawable(newest)]
+
     def _draw_tabs(self) -> None:
         """The charts the shown runs declare, each a toggle, in the groups and the order their
         records' class declares them: an index of the groups by name, then each group on lines
         of its own, its words before it, while its name in the index shows it. This list
-        re-sorts nothing.
+        re-sorts nothing. With no run shown, the charts the newest run that can be read
+        declares, with no notes, an open chart lit among them (the developer, 2026-12-07: the
+        list hidden while no run was ticked, but for the open charts, each noted "No shown run
+        draws it"; "I dont want that").
 
         The toggles are built again only when what the list holds changes -- its charts, their
         groups and notes, whether a run is shown; anything else, their titles among it, sets the
         toggles already there. Built again on every click, a click landing while the page drew
         the new ones was lost: 2 of 5 charts clicked 80 ms apart in headless Chromium
-        (2026-10-27; RCWS #256, 4 of 5). Built again on the Names / Symbols switch, a Save
-        pressed as the switch drew raised plotly's "_guiEditing" error in the browser, 3 of 8
-        tries (2026-11-21); set in place, none of 6."""
-        rows = view.chart_rows(self._shown_drawable(), self.open_charts, words=self.wording)
+        (2026-10-27; RCWS #256, 4 of 5). Built again when only their titles changed (the
+        Names / Symbols switch, 0.22 to 1.17), a Save pressed as they were drawn raised plotly's
+        "_guiEditing" error in the browser, 3 of 8 tries (2026-11-21); set in place, none of 6."""
+        shown = self._shown_drawable()
+        rows = view.chart_rows(shown or self._newest_drawable(), self.open_charts, words=_WORDS)
+        if not shown:
+            rows = [{**row, "sub": ""} for row in rows]
         holds = tuple((r["name"], r["group"], r["sub"]) for r in rows)
         if holds != self._tabs_hold:
             self._tabs_hold = holds
@@ -1054,7 +1053,9 @@ class Lab:
         named = [group for group in cells if group]
         self.show_all.visible = self.hide_all.visible = bool(named)
         if not rows:
-            items: list[Any] = [_html(html.escape(say("figures.empty")), style=_DIM)]
+            # nothing listed, nothing said: the cards' place says to tick a run (the developer,
+            # 2026-12-07, of the two lines it and this list said: "remove one")
+            items: list[Any] = []
         elif not named:
             items = [pn.FlexBox(*cells.get("", []), align_items="flex-start", margin=0,
                                 gap="0 2px", sizing_mode="stretch_width")]
@@ -1075,7 +1076,7 @@ class Lab:
         nothing (:meth:`_on_chart`, :meth:`_on_group` return)."""
         for row in rows:
             toggle = self._chart_toggles[row["name"]]
-            if toggle.label != row["title"]:          # the switch: other words, the same list
+            if toggle.label != row["title"]:          # the same chart, titled by other runs
                 toggle.label = row["title"]
                 self._chart_cells[row["name"]].width = _tab_width(row["title"])
             toggle.value = row["open"]
@@ -1383,7 +1384,7 @@ class Lab:
         held = [(n, r) for n, r in pairs if series_of(r, card.chart) is not None]
         if not held:
             return shaping.Context("chart", runs=0)
-        first = series_of(held[0][1], card.chart).in_words(self.wording)
+        first = series_of(held[0][1], card.chart).in_words(_WORDS)
         pool = {how: pool_refusal(held, card.chart, how) for how in ("mean", "rms")}
         axes = {first.x_label: "own"}
         axes.setdefault(INDEX_LABEL, "index")
@@ -1422,11 +1423,8 @@ class Lab:
             words.append(say_n("cards.chart_without", len(without), runs=", ".join(without)))
         foot, warn = " · ".join(words), bool(words)
         if ctx.runs:
-            # the words only when they are symbols: a picture saved in names, and its note, are
-            # what they were before the switch
-            keywords = {**shaping.draw_keywords(card, ctx),
-                        **({"words": self.wording} if self.wording != "names" else {})}
-            # a zoom is kept by the bottom axis's words in names, so the switch keeps it
+            keywords = {**shaping.draw_keywords(card, ctx), "words": _WORDS}
+            # a zoom is kept by the bottom axis's words as the chart is built, in names
             axis = declared.x_label if (card.x or "own") == "own" else INDEX_LABEL
             try:
                 panel = chart_of(held, card.chart, **keywords)
@@ -1440,7 +1438,7 @@ class Lab:
                                          x_log=panel.x_log)
         # a card no shown run draws has nothing to shape: no controls, where an X with no
         # axis to offer would be an empty list
-        return self._frame(card, declared.in_words(self.wording).title if declared else card.chart,
+        return self._frame(card, declared.in_words(_WORDS).title if declared else card.chart,
                            self._toolbar(card, ctx) if ctx.runs else [], body, foot, warn, save)
 
     def _own_view(self, card: shaping.Card, pairs: list[tuple[str, Any]],
@@ -1571,7 +1569,7 @@ class Lab:
         the figure layer from what the card's controls hold."""
         ctx = self._numbers_context(card, pairs)
         spec = next((n for _, r in pairs for n in r.number_specs() if n.name == card.number), None)
-        title = spec.in_words(self.wording).label if spec else card.number
+        title = spec.in_words(_WORDS).label if spec else card.number
         fields = {f["name"]: f for f in self.form.fields}
         if card.x:
             title = say("cards.number_title", number=title, setting=fields[card.x]["label"])
@@ -1581,10 +1579,7 @@ class Lab:
         if not card.x:
             foot, warn = say("cards.number_foot"), True
         else:
-            # the words only when they are symbols, as a chart card's (a picture saved in names
-            # and its note are as before)
-            keywords = {**shaping.draw_keywords(card, ctx),
-                        **({"words": self.wording} if self.wording != "names" else {})}
+            keywords = {**shaping.draw_keywords(card, ctx), "words": _WORDS}
             try:
                 panel = sweep_of(pairs, card.number, **keywords)
             except ValueError as exc:
@@ -1733,15 +1728,13 @@ class Lab:
         query = location.query_params or {}
         self.shown = [n for n in str(query.get("shown", "")).split(",") if n]
         self._asked_open = [p for p in str(query.get("open", "")).split(",") if p]
-        self.wording = "symbols" if query.get("words") == "symbols" else "names"
 
     def _draw_url(self) -> None:
         location = pn.state.location
         if location is None:
             return
         try:
-            location.update_query(shown=",".join(self.shown), open=",".join(self.open_charts),
-                                  words=self.wording)
+            location.update_query(shown=",".join(self.shown), open=",".join(self.open_charts))
         except Exception as exc:  # noqa: BLE001         # the address bar is a convenience
             print(f"lab: the address could not be updated: {exc!r}", file=sys.stderr)
 
@@ -2221,7 +2214,7 @@ class Lab:
             _html(f"<b style='font-size:15px;letter-spacing:.01em'>"
                   f"{html.escape(title())}</b>"),
             self.piece_select,
-            pn.layout.HSpacer(), self.wording_choice, self.where, self.refresh, self.new_run_btn,
+            pn.layout.HSpacer(), self.where, self.refresh, self.new_run_btn,
             styles=skin.TOP, stylesheets=[skin.BAR], sizing_mode="stretch_width")
         left = pn.Column(
             pn.Row(_h2(say("runs.heading")), self.runs_count, stylesheets=[skin.BAR],

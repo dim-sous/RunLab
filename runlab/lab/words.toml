@@ -10,9 +10,6 @@
 [header]
 refresh = "Refresh"
 new_run = "New run"
-# the switch: a quantity by its name or by its symbol, on every chart
-names = "Names"
-symbols = "Symbols"
 where.one = "{folder} · {n} record"
 where.many = "{folder} · {n} records"
 
@@ -73,7 +70,6 @@ heading = "Figures"
 show_all = "Show all"
 hide_all = "Hide all"
 open = "{open} of {total} open"
-empty = "Tick a run to see what it can draw"
 held_by_none = "No shown run draws it"
 held_by_some = "{held} of {runs} runs"
 
