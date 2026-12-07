@@ -1,10 +1,11 @@
 """A quantity named once, and the words of a chart made from it (0.22): its title, its axes and
-its lines, by name as the chart is built, by symbol when the page's Names / Symbols switch asks.
+its lines, by name as the chart is built, by symbol as the page shows it (from 1.18; until then
+when the page's Names / Symbols switch asked).
 Words a project writes in full stay as written either way, and a chart built by position, as a
 project builds one, keeps its meaning. A number made from a quantity and a statistic (0.23): its
 words and unit RunLab's, saved with its parts; a number saved before shows its words as saved.
 A line's role, a bound line, a band's confidence interval and the time axis (0.25): RunLab's
-words, worded by the switch where a quantity is in them."""
+words, worded as their chart is where a quantity is in them."""
 
 from __future__ import annotations
 

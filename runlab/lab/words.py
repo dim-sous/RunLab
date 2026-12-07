@@ -34,7 +34,7 @@ OWN = Path(__file__).with_name("words.toml")
 #: Every slot, by the part of the page it shows in, and the fields its word may use.
 SLOTS: dict[str, tuple[str, ...]] = {
     # the page's top line
-    "header.refresh": (), "header.new_run": (), "header.names": (), "header.symbols": (),
+    "header.refresh": (), "header.new_run": (),
     "header.where.one": ("folder", "n"), "header.where.many": ("folder", "n"),
     # the runs: the list on the left
     "runs.heading": (), "runs.filter": (), "runs.all": (), "runs.none": (),
@@ -64,7 +64,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "compare.differ_numbers.one": ("n",), "compare.differ_numbers.many": ("n",),
     # the chart list
     "figures.heading": (), "figures.show_all": (), "figures.hide_all": (),
-    "figures.open": ("open", "total"), "figures.empty": (),
+    "figures.open": ("open", "total"),
     "figures.held_by_none": (), "figures.held_by_some": ("held", "runs"),
     # the cards
     "cards.empty_runs": (), "cards.empty": (), "cards.close": (),

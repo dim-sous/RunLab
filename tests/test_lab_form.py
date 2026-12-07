@@ -431,6 +431,8 @@ def test_the_count_says_what_differs_and_never_compares_one_run_with_itself(piec
     one = [_run("a", {"rms_y": 1.0}, {})]
     alone = view.compare_rows(one, piece["fields"])
     assert view.compare_count(alone, one, piece["fields"]) == "2 numbers; tick another run to compare"
+    assert view.compare_count(view.compare_rows([], piece["fields"]), [], piece["fields"]) == "", \
+        "no run: the table says to tick one, the count nothing (1.18)"
     pair = [_run("a", {"rms_y": 1.0}, {"shape": "sine"}), _run("b", {"rms_y": 1.0}, {"shape": "sine"})]
     same = view.compare_rows(pair, piece["fields"])
     assert view.compare_count(same, pair, piece["fields"]) == "2 numbers, none of them differs"

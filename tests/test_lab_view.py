@@ -831,6 +831,52 @@ def test_the_chart_list_is_what_the_records_class_declares_not_what_its_file_lis
     assert _rows_of(lab, "y") == ["second"]
 
 
+def _said(pane: pn.pane.HTML) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", pane.object))
+
+
+def test_with_no_run_ticked_the_list_is_the_newest_runs_and_an_open_chart_stays_lit(
+        lag_runs, monkeypatch) -> None:
+    """1.18, the developer, 2026-12-07: with no run ticked the list was hidden but for the charts
+    open, each noted "No shown run draws it" -- "I dont want that". With none ticked it is what
+    the newest run that can be read declares, in its groups, with no notes; a chart open stays
+    lit and is drawn again over the runs ticked next ("Keep them lit"), and one opened meanwhile
+    too. The cards' place says to tick a run; Compare's count says nothing, its table saying it."""
+    lab, *_ = _lab(lag_runs, "lag")
+    _tabs(lab)["bode-phase"].value = True
+    lit = {name: toggle.value for name, toggle in lab.toggles().items()}
+    lab.untick_listed()
+    assert lab.shown == [] and {n: t.value for n, t in lab.toggles().items()} == lit
+    assert list(lab.group_toggles()) == ["Time", "Frequency"] and lab.show_all.visible
+    assert all(len(cell.objects) == 1 for cell in lab._chart_cells.values()), "no note under one"
+    assert _said(lab.open_count) == f"2 of {len(lit)} open"
+    assert [_said(o) for o in lab.cards_box.objects] == ["Tick a run to see its charts"]
+    assert _said(lab.compare_count) == ""
+    closed = next(name for name, on in lit.items() if not on)
+    _tabs(lab)[closed].value = True                       # opened while no run is ticked
+    _tick(lab, "first")
+    assert all(_rows_of(lab, name) == ["first"] for name in lab.open_charts)
+    assert sorted(lab.open_charts) == sorted([*(n for n, on in lit.items() if on), closed])
+    # a chart open that the newest run does not declare stays listed and lit, with no note
+    lab.untick_listed()
+    drawable = lab._drawable
+    monkeypatch.setattr(lab, "_drawable", lambda run: {
+        **drawable(run), "panels": [p for p in drawable(run)["panels"] if p != "bode-phase"]})
+    lab._draw_tabs()
+    assert lab.toggles()["bode-phase"].value
+    assert len(lab._chart_cells["bode-phase"].objects) == 1
+
+
+def test_a_piece_with_no_run_lists_no_chart_and_says_one_line(two_runs) -> None:
+    """1.18, the developer, 2026-12-07, of "Tick a run to see what it can draw" over "Tick a run
+    to see its charts": "not both of these lines are needed, remove one". A piece with no run to
+    read lists no chart and says nothing there; the cards' place says to tick a run."""
+    lab, *_ = _lab(two_runs, "fit")
+    assert lab.runs() == [] and lab.tabs.objects == []
+    assert _said(lab.open_count) == "0 of 0 open"
+    assert [_said(o) for o in lab.cards_box.objects] == ["Tick a run to see its charts"]
+
+
 def test_a_refused_record_is_read_once_per_version_of_its_file(two_runs, monkeypatch) -> None:
     """Read again at every redraw, a run the class refuses cost a read and a parse per click
     (code review, 2026-10-27): the refusal is kept with the version of the file it was for."""
@@ -1086,7 +1132,8 @@ def test_save_writes_the_card_as_it_is_shown_and_its_folder_is_listed(
     assert sorted(p.name for p in folder.iterdir()) == ["y.png", "y.png.json"]
     [(pairs, kw)] = asked
     assert kw == {"panels": ["y"], "table": False, "x": "own", "x_log": False, "y_log": False,
-                  "colour_by": "run", "runs": "one", "points": True, "x_range": (0.2, 0.6)}
+                  "colour_by": "run", "runs": "one", "points": True, "x_range": (0.2, 0.6),
+                  "words": "symbols"}
     shaped = {k: v for k, v in kw.items() if k not in ("panels", "table")}
     assert figure_of(chart_of(pairs, "y", **shaped)) == _figure(lab, "y"), \
         "the still is drawn from what the card shows: its choices and its span"
@@ -1542,45 +1589,35 @@ def test_the_labs_server_answers_for_a_playing_figures_page_and_for_plotlys_libr
         pn.config.exception_handler = handler
 
 
-def test_the_switch_words_the_chart_list_the_card_and_its_axes_and_keeps_a_zoom(tmp_path) -> None:
-    """0.22, the header's Names / Symbols switch over a chart made from quantities (the made-up
-    fit's loss): the chart list's title, the card's title and both axes in the other words; the
-    line, written in full, the same; a zoom kept across the switch, by its bottom axis's words in
-    names; and back."""
+def test_the_page_words_the_chart_list_the_card_and_its_axes_by_symbol(tmp_path,
+                                                                        monkeypatch) -> None:
+    """1.18, the developer, 2026-12-07: "We will use only symbols" (the header's Names / Symbols
+    switch, 0.22 to 1.17, taken out). The made-up fit's loss, made from quantities: the chart
+    list's title, the card's title and both axes by symbol, the address asking for names or not;
+    what the page writes to the address names no words."""
     for name in ("a", "b"):
         cli.main(["run", "fit", "--name", name, "--out-dir", str(tmp_path / "results")])
+    sent: list[dict] = []
+    location = types.SimpleNamespace(query_params={"shown": "a", "open": "loss", "words": "names"},
+                                     update_query=lambda **query: sent.append(query))
+    monkeypatch.setattr(type(pn.state), "location", property(lambda state: location))
     lab, *_ = _lab((str(tmp_path), "results"), piece="fit")
     _tick(lab, "a")
     if "loss" not in lab.open_charts:
         _tabs(lab)["loss"].value = True
-
-    def seen() -> tuple:
-        fig = lab._panes[_card_of(lab, "loss").id][0].object
-        title = _card(lab, "loss").objects[0].objects[0].object
-        return (_tabs(lab)["loss"].label, html.unescape(re.sub(r"<[^>]+>", "", title)),
-                fig["layout"]["xaxis"]["title"]["text"], fig["layout"]["yaxis"]["title"]["text"],
-                [t.get("name") for t in fig["data"]])
-
-    names = seen()
-    assert names[:4] == ("Mean squared error", "Mean squared error", "Step [-]",
-                         "Mean squared error [-]")
-    lab._on_zoom(_card_of(lab, "loss").id, {"xaxis.range[0]": 2, "xaxis.range[1]": 5})
-    lab.wording_choice.value = "symbols"
-    symbols = seen()
-    assert symbols[:4] == ("MSE", "MSE", "k [-]", "MSE [-]")
-    assert symbols[4] == names[4], "the line, written in full, the same"
-    xaxis = lab._panes[_card_of(lab, "loss").id][0].object["layout"]["xaxis"]
-    assert list(xaxis["range"]) == [2, 5], "the zoom kept across the switch"
-    lab.wording_choice.value = "names"
-    assert seen() == names
-    assert lab._chart_cells["loss"].width == app_module._tab_width("Mean squared error"), \
-        "the toggle's cell as wide as its title again, set in place"
+    fig = lab._panes[_card_of(lab, "loss").id][0].object
+    title = _card(lab, "loss").objects[0].objects[0].object
+    assert (_tabs(lab)["loss"].label, html.unescape(re.sub(r"<[^>]+>", "", title)),
+            fig["layout"]["xaxis"]["title"]["text"], fig["layout"]["yaxis"]["title"]["text"]) \
+        == ("MSE", "MSE", "k [-]", "MSE [-]")
+    assert sent and all(set(query) == {"shown", "open"} for query in sent), sent
 
 
-def test_the_switch_words_the_compare_table_a_number_card_and_its_saved_picture(tmp_path) -> None:
-    """0.23: the made-up fit's final loss, made from a quantity and a statistic. The header's
-    switch words it in the compare table, on its number card's title and its chart's axis; a
-    number written in full stays; a picture saved in symbols says so in its note."""
+def test_the_page_words_the_compare_table_a_number_card_and_its_saved_picture_by_symbol(
+        tmp_path) -> None:
+    """1.18: the made-up fit's final loss, made from a quantity and a statistic, by symbol in the
+    compare table, on its number card's title and its chart's axis; a number written in full
+    stays as written; a picture Save writes says in its note that it is in symbols."""
     for name, rate in (("a", "0.5"), ("b", "0.3")):
         cli.main(["run", "fit", "--name", name, "--out-dir", str(tmp_path / "results"),
                   "--set", f"rate={rate}"])
@@ -1589,21 +1626,13 @@ def test_the_switch_words_the_compare_table_a_number_card_and_its_saved_picture(
     _tick(lab, "b")
     lab.open_number("loss")
     assert _card_of(lab, number="loss").x == "rate", "the setting that varies"
-
-    def seen() -> tuple:
-        terms = {r["key"]: r["term"] for r in lab.compare_table.rows if r["kind"] == "number"}
-        title = _card(lab, "loss").objects[0].objects[0].object
-        return (terms["loss"], terms["w0"], html.unescape(re.sub(r"<[^>]+>", "", title)),
-                _figure(lab, "loss")["layout"]["yaxis"]["title"]["text"])
-
-    assert seen() == ("Final mean squared error", "Fitted intercept",
-                      "Final mean squared error vs Rate", "Final mean squared error [-]")
-    lab.wording_choice.value = "symbols"
-    assert seen() == ("Final MSE", "Fitted intercept", "Final MSE vs Rate", "Final MSE [-]")
+    terms = {r["key"]: r["term"] for r in lab.compare_table.rows if r["kind"] == "number"}
+    title = _card(lab, "loss").objects[0].objects[0].object
+    assert (terms["loss"], terms["w0"], html.unescape(re.sub(r"<[^>]+>", "", title)),
+            _figure(lab, "loss")["layout"]["yaxis"]["title"]["text"]) \
+        == ("Final MSE", "Fitted intercept", "Final MSE vs Rate", "Final MSE [-]")
     save = next(b for b in _card(lab, "loss").objects[0].objects
                 if isinstance(b, pn.widgets.Button) and b.label == "Save")
     save.clicks += 1
     [note] = (tmp_path / "results" / "fit").rglob("*.png.json")
     assert json.loads(note.read_text())["shaping"]["words"] == "symbols"
-    lab.wording_choice.value = "names"
-    assert seen()[0] == "Final mean squared error"

@@ -660,31 +660,28 @@ _AXES = """() => {
 }"""
 
 
-def test_the_switch_words_a_chart_in_the_browser_keeps_its_choice_and_saves_in_it(tmp_path) -> None:
-    """0.22: the made-up fit's loss chart, made from quantities. The header's Symbols turns its
-    axes, in plotly in the browser, to the symbols; the address keeps the choice; Save writes
-    the picture in symbols, its note saying so."""
+def test_the_page_words_a_chart_by_symbol_in_the_browser_and_saves_in_them(tmp_path) -> None:
+    """1.18 (the developer, 2026-12-07: "We will use only symbols"): the made-up fit's loss
+    chart, made from quantities, has its axes by symbol in plotly in the browser, with no Names /
+    Symbols switch on the page and no words in the address; Save writes the picture in symbols,
+    its note saying so."""
     cli.main(["run", "fit", "--name", "a", "--out-dir", str(tmp_path / "results")])
     with _served(tmp_path) as (page, errors, root, out_dir):
         page.locator("select").first.select_option(label="Fit")
         _shows(page, "1 on disk")
         page.wait_for_timeout(1500)
-        switched = len(errors)
+        picked = len(errors)
         page.get_by_role("button", name="All", exact=True).first.click()
-        _shows(page, "Mean squared error")
+        _shows(page, "MSE")
         if not page.evaluate(_AXES):
-            page.locator("button:visible", has_text=re.compile(r"^\s*Mean squared error\s*$")) \
-                .first.click()
+            page.locator("button:visible", has_text=re.compile(r"^\s*MSE\s*$")).first.click()
         deadline = time.time() + 30
-        while page.evaluate(_AXES) != [["Step [-]", "Mean squared error [-]"]]:
+        while page.evaluate(_AXES) != [["k [-]", "MSE [-]"]]:
             assert time.time() < deadline, page.evaluate(_AXES)
             page.wait_for_timeout(300)
-        page.get_by_role("button", name="Symbols", exact=True).click()
-        while page.evaluate(_AXES) != [["k [-]", "MSE [-]"]]:
-            assert time.time() < deadline + 30, page.evaluate(_AXES)
-            page.wait_for_timeout(300)
-        assert "MSE" in page.evaluate(_TEXT), "the chart list's title and the card's"
-        assert "words=symbols" in page.url
+        assert not page.get_by_role("button", name="Symbols", exact=True).count()
+        assert not page.get_by_role("button", name="Names", exact=True).count()
+        assert "words=" not in page.url
         page.get_by_role("button", name="Save", exact=True).first.click()
         notes: list[Path] = []
         while not notes:
@@ -693,7 +690,7 @@ def test_the_switch_words_a_chart_in_the_browser_keeps_its_choice_and_saves_in_i
             notes = list((Path(root) / out_dir / "fit").rglob("*.png.json"))
         [note] = notes
         assert json.loads(note.read_text())["shaping"]["words"] == "symbols"
-        assert not errors[switched:], errors[switched:]
+        assert not errors[picked:], errors[picked:]
 
 
 #: Mark every chart's plot element (``True``), or read the marks back (``False``): an element the
@@ -712,11 +709,11 @@ _MARK = """(set) => {
 }"""
 
 
-def test_a_charts_plot_is_updated_where_it_stands_through_the_switch_save_and_a_control(
-        tmp_path) -> None:
+def test_a_charts_plot_is_updated_where_it_stands_through_save_and_a_control(tmp_path) -> None:
     """0.24: a card drawn again keeps its plot's element in the browser and gives it the new
     figure. Drawn anew on every drawing, a plot the browser was still drawing was destroyed
-    under it: plotly's "_guiEditing" error, 4 of 48 saves under load on 0.23.0."""
+    under it: plotly's "_guiEditing" error, 4 of 48 saves under load on 0.23.0. (The Names /
+    Symbols switch drew it again too, until 1.18.)"""
     cli.main(["run", "fit", "--name", "a", "--out-dir", str(tmp_path / "results")])
     with _served(tmp_path) as (page, errors, root, out_dir):
         page.locator("select").first.select_option(label="Fit")
@@ -725,15 +722,10 @@ def test_a_charts_plot_is_updated_where_it_stands_through_the_switch_save_and_a_
         switched = len(errors)
         page.get_by_role("button", name="All", exact=True).first.click()
         deadline = time.time() + 30
-        while page.evaluate(_AXES) != [["Step [-]", "Mean squared error [-]"]]:
+        while page.evaluate(_AXES) != [["k [-]", "MSE [-]"]]:
             assert time.time() < deadline, page.evaluate(_AXES)
             page.wait_for_timeout(200)
         assert page.evaluate(_MARK, True) == ["yes"]
-        page.get_by_role("button", name="Symbols", exact=True).click()
-        while page.evaluate(_AXES) != [["k [-]", "MSE [-]"]]:
-            assert time.time() < deadline + 30, page.evaluate(_AXES)
-            page.wait_for_timeout(200)
-        assert page.evaluate(_MARK, False) == ["yes"], "the same element, with the new words"
         page.get_by_role("button", name="Save", exact=True).first.click()
         notes: list[Path] = []
         while not notes:
