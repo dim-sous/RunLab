@@ -4,14 +4,15 @@ The queue's rules are driven with stand-in processes, which end when the test sa
 once than it allows, the rest started in order as runs end; Stop ends one run and nothing else;
 how a run ended is read off its answer and its last line. Then real runs of the made-up project,
 each its own process as the Lab starts them: the same file as the command line's for the same
-settings, a refusal and a crash in their own words, a piece's print kept
-off the answer, a stopped run that saves nothing.
+settings, a refusal and a crash in their own words, a crash's whole error apart from its prints,
+a piece's print kept off the answer, a stopped run that saves nothing.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -278,6 +279,26 @@ def test_a_refusal_and_a_crash_end_failed_in_their_own_words(tmp_path, toy_insta
         "no Record record at results/wave/gone.json. Run it first: uv run toy run wave which "
         "writes that file.")
     assert not (tmp_path / "results" / "wave").exists(), "none saved a record"
+
+
+def test_a_crash_answers_with_its_whole_error_alone_and_a_refusal_with_none(
+        tmp_path, toy_installed, capsys) -> None:
+    """The whole error comes on the answer channel, so none of what the piece printed before it
+    is in it; it ends where the red line does, and the terminal prints it once."""
+    queue = _real()
+    crashed, refused = (
+        queue.submit("wave", planned(n, w), root=str(tmp_path), out_dir="results")[0]
+        for n, w in (("crashed", ["fail=crash", "noisy=true"]), ("refused", ["amplitude=-1"])))
+    _ended(queue)
+    lines = crashed.whole_error.splitlines()
+    assert lines[0] == "Traceback (most recent call last):", lines
+    assert lines[-1] == crashed.error == "RuntimeError: the wave was told to fail"
+    assert re.search(r'File ".*wave\.py", line \d+, in run$', crashed.whole_error, re.M), lines
+    assert "hello" not in crashed.whole_error, "a print of the piece's"
+    assert refused.state == "failed" and refused.whole_error == ""
+    said = capsys.readouterr().out
+    assert said.count("lab: crashed (wave) failed:\n") == 1 and crashed.whole_error in said
+    assert "lab: refused" not in said
 
 
 def test_a_piece_that_prints_even_a_byte_utf8_has_no_word_for_does_not_confuse_the_answer(
