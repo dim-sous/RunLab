@@ -23,9 +23,10 @@ _ROW = """
 
 
 class RunList(JSComponent):
-    """``rows`` in (``name``, ``stale`` and ``notes`` -- :func:`lab.view.run_rows`: a stale run's
-    reason written under its name, and under a readable one a line for each way its file departs
-    from what its piece reads now -- and ``colour``, the colour a shown run's lines wear), ``shown``
+    """``rows`` in (``name``, ``stale``, ``notes`` and ``value`` -- :func:`lab.view.run_rows`: a
+    stale run's reason written under its name, under a readable one a line for each way its file
+    departs from what its piece reads now, and at its right the number the list is sorted by --
+    and ``colour``, the colour a shown run's lines wear), ``shown``
     out: the ticked names in the order they were ticked, toggled by a click on a readable row.
     A click on ``use`` or ``✕`` reaches :attr:`on_use` / :attr:`on_delete` with the run's name
     as a MESSAGE, not a parameter, so the same run asked twice reaches it twice."""
@@ -56,7 +57,13 @@ class RunList(JSComponent):
           const dot = el('span', 'dot');
           if (shown && r.colour) { dot.style.background = r.colour; dot.style.borderColor = r.colour; }
           const main = el('div', 'main');
-          main.append(el('div', 'name', r.name));
+          if (r.value) {
+            const top = el('div', 'top');
+            top.append(el('div', 'name', r.name), el('span', 'value', r.value));
+            main.append(top);
+          } else {
+            main.append(el('div', 'name', r.name));
+          }
           if (r.stale) main.append(el('div', 'why', r.stale));
           for (const note of (r.notes || [])) main.append(el('div', 'note', note));
           row.append(dot, main);

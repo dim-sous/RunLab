@@ -352,9 +352,9 @@ def test_a_rail_row_is_the_runs_name_why_it_cannot_be_read_and_how_its_file_diff
             {"piece": "wave", "name": "d", "config": {}, "provenance": {},
              "stale": "is a 'lag' record in the wave folder", "notes": []}]
     assert view.run_rows(runs) == [
-        {"name": "a", "stale": "", "notes": []},
-        {"name": "c", "stale": "", "notes": ["predates the field y"]},
-        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": []}]
+        {"name": "a", "stale": "", "notes": [], "value": ""},
+        {"name": "c", "stale": "", "notes": ["predates the field y"], "value": ""},
+        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": [], "value": ""}]
     assert view.when(runs[0]) == "2026-10-04 18:02 · 0ff4c32" and view.when(runs[1]) == ""
     assert view.text(None) == "—" and view.text(0.123456) == "0.1235" and view.text(True) == "true"
 
@@ -465,8 +465,73 @@ def test_the_chart_list_is_in_the_groups_the_records_declare() -> None:
         "a file written before groups lists ungrouped"
 
 
-def test_the_run_filter_keeps_the_runs_holding_every_word_anywhere() -> None:
+def test_the_run_filter_keeps_the_runs_holding_every_word_anywhere(piece) -> None:
     runs = [_run(n, {}, {}) for n in ("sweep-amplitude-1", "sweep-amplitude-50", "default", "p100")]
-    assert [r["name"] for r in view.matching(runs, "amplitude 50")] == ["sweep-amplitude-50"]
-    assert [r["name"] for r in view.matching(runs, "  ")] == [r["name"] for r in runs]
-    assert view.matching(runs, "amplitude nope") == []
+
+    def names(query: str) -> list[str]:
+        listed, refused = view.listed(runs, query, piece["fields"])
+        assert refused == ""
+        return [r["name"] for r in listed]
+
+    assert names("amplitude 50") == ["sweep-amplitude-50"]
+    assert names("  ") == [r["name"] for r in runs]
+    assert names("amplitude nope") == []
+
+
+def _names(listed: tuple[list[dict], str]) -> list[str]:
+    runs, refused = listed
+    assert refused == "", refused
+    return [r["name"] for r in runs]
+
+
+def test_a_condition_in_the_filter_keeps_the_runs_whose_values_meet_it(piece, lag) -> None:
+    """#68: a setting by its variable name, a number by its name, mixed with name words."""
+    runs = [_run("sweep-a-1", {"rms_y": 0.7}, {"amplitude": 1.0, "shape": "sine", "noisy": False}),
+            _run("sweep-a-2", {"rms_y": 1.4}, {"amplitude": 2.0, "shape": "sine", "noisy": True}),
+            _run("square", {"rms_y": 2.0}, {"amplitude": 2.0, "shape": "square"}),
+            _run("old", {}, {})]
+    fields = piece["fields"]
+    assert _names(view.listed(runs, "amplitude >= 2", fields)) == ["sweep-a-2", "square"]
+    assert _names(view.listed(runs, "amplitude>=2 sweep", fields)) == ["sweep-a-2"], \
+        "with spaces or none, and with a name word"
+    assert _names(view.listed(runs, "rms_y < 1.5", fields)) == ["sweep-a-1", "sweep-a-2"]
+    assert _names(view.listed(runs, "shape = SINE", fields)) == ["sweep-a-1", "sweep-a-2"]
+    assert _names(view.listed(runs, "shape != sine", fields)) == ["square"], \
+        "a run that saved no such value does not meet the condition"
+    assert _names(view.listed(runs, "noisy = true", fields)) == ["sweep-a-2"]
+    assert _names(view.listed(runs, "amplitude = 2.0", fields)) == ["sweep-a-2", "square"], \
+        "a number equals a number however it is written"
+    parted = [_run("x", {}, {"wave.amplitude": 3.0}), _run("y", {}, {"wave.amplitude": 1.0})]
+    assert _names(view.listed(parted, "wave.amplitude > 2", lag["fields"])) == ["x"], \
+        "a part's setting by its dotted name, as --set takes it"
+
+
+def test_a_condition_the_filter_cannot_read_lists_no_run_and_says_why(piece) -> None:
+    runs = [_run("a", {"rms_y": 0.7}, {"amplitude": 1.0, "shape": "sine"})]
+    fields = piece["fields"]
+    assert view.listed(runs, "ampl >= 2", fields) == (
+        [], "No setting or number is named ampl (amplitude?)")
+    assert view.listed(runs, "zzz = 1", fields) == ([], "No setting or number is named zzz")
+    assert view.listed(runs, "shape < sine", fields) == ([], "shape < sine: < compares numbers")
+    assert view.filter_hint(fields) == "Filter runs · or duty >= 0.5", \
+        "the piece's first setting that is a number, at its default"
+    assert view.filter_hint([f for f in fields if f["type"] not in ("int", "float")]) == \
+        "Filter runs"
+
+
+def test_the_runs_sort_by_name_or_by_a_number_each_way_with_none_last() -> None:
+    runs = [dict(r, notes=[]) for r in (
+        _run("run-10", {"rms_y": 2.0}, {}), _run("run-2", {"rms_y": 1.0}, {}),
+        _run("run-1", {"rms_y": 2.0}, {}), _run("old", {}, {}, specs=[]))]
+    assert [r["name"] for r in view.ordered(runs, view.NEWEST)] == [r["name"] for r in runs]
+    assert [r["name"] for r in view.ordered(runs, view.BY_NAME)] == [
+        "old", "run-1", "run-2", "run-10"], "the numbers in names in order"
+    assert [r["name"] for r in view.ordered(runs, "rms_y")] == [
+        "run-10", "run-1", "run-2", "old"], "highest first, equal values newest first, none last"
+    assert [r["name"] for r in view.ordered(runs, "rms_y", highest=False)] == [
+        "run-2", "run-10", "run-1", "old"]
+    assert [row["value"] for row in view.run_rows(runs, "rms_y")] == ["2", "1", "2", "—"]
+    assert [row["value"] for row in view.run_rows(runs, view.BY_NAME)] == ["", "", "", ""]
+    menu = view.sort_options(runs, "names")
+    assert menu == {"Runs": {"Newest first": view.NEWEST, "Name": view.BY_NAME},
+                    "Outputs": {"RMS of y [V]": "rms_y"}, "Timing": {"Run time [s]": "run_time_s"}}

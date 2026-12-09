@@ -626,6 +626,49 @@ def test_a_matrix_and_a_date_are_typed_refused_run_compared_and_loaded_back(tmp_
         assert not errors[switched:], errors[switched:]
 
 
+#: The run list's rows as the browser draws them: each run's name, then the value at its right.
+_ROWS = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('.run').forEach(r => out.push([r.querySelector('.name').textContent,
+      (r.querySelector('.value') || {}).textContent || ''])); };
+  walk(document);
+  return out;
+}"""
+
+
+def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) -> None:
+    """#68: ``amplitude >= 2`` typed lists ``second`` alone and the count says so; a name the
+    piece does not hold lists none and says the closest; Sort by RMS of y puts the larger
+    first, each row showing it, and the button turns the order."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        assert box.get_attribute("placeholder") == "Filter runs · or duty >= 0.5"
+        box.press_sequentially("amplitude >= 2")
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        box.fill("")
+        box.press_sequentially("ampl > 1")
+        page.get_by_text("No setting or number is named ampl (amplitude?)").wait_for()
+        assert page.evaluate(_ROWS) == []
+        box.fill("")
+        box.press("End")
+        _shows(page, "2 on disk")
+        menu = page.locator("select", has=page.locator("option", has_text="Newest first"))
+        assert menu.locator("optgroup").evaluate_all("gs => gs.map(g => g.label)")[0] == "Runs"
+        menu.locator("option", has_text="RMS of y").wait_for(state="attached")
+        rms_y = next(t for t in menu.locator("option").all_inner_texts() if "RMS of y" in t)
+        menu.select_option(label=rms_y)
+        page.get_by_role("button", name="Highest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["second", "1.396"], ["first", "0.6982"]]
+        page.get_by_role("button", name="Highest first").click()
+        page.get_by_role("button", name="Lowest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["first", "0.6982"], ["second", "1.396"]]
+        assert not errors, errors
+
+
 #: Load each face named (a CSS font, ``"500 16px 'IBM Plex Mono'"``) as the page would; the faces
 #: loaded, as ``"<family> <weight> <status>"``.
 _LOAD = """async named => {

@@ -212,6 +212,8 @@ LIST = f"""
 .run.shown .name {{ color: {INK}; }}
 .when {{ font-family: {MONO}; font-size: 11.5px; color: {INK3}; white-space: nowrap;
          overflow: hidden; text-overflow: ellipsis; }}
+.value {{ font-family: {MONO}; font-size: 12px; color: {INK3}; white-space: nowrap;
+          margin-left: auto; }}
 .why {{ font-size: 12px; color: {SIGNAL}; margin-top: 1px; }}
 .note {{ font-size: 12px; color: {INK3}; margin-top: 1px; }}
 .run.stale {{ cursor: default; }}

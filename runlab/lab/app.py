@@ -659,6 +659,15 @@ class Lab:
         self.none_btn = _tool(pn.widgets.Button, label=say("runs.none"),
                               width=_width(say("runs.none")))
         self.none_btn.on_click(lambda _e: self.untick_listed())
+        # the list's order (1.21): the menu's numbers are the piece's runs', set at each render
+        self.sort_by = _tool(pn.widgets.Select, value=view.NEWEST, sizing_mode="stretch_width",
+                             groups={say("runs.heading"): {say("runs.sort_newest"): view.NEWEST}})
+        self.sort_by.param.watch(lambda _e: self._draw_list(), "value")
+        self._highest = True
+        ways = (say("runs.highest"), say("runs.lowest"))
+        self.sort_way = _tool(pn.widgets.Button, label=ways[0], visible=False,
+                              width=max(_width(w) for w in ways))
+        self.sort_way.on_click(lambda _e: self._turn_sort())
         self.run_list = RunList(rows=[], shown=[], sizing_mode="stretch_width", styles=skin.RUNS,
                                 words={"use": say("runs.use"), "refly": say("runs.refly"),
                                        "delete": say("runs.delete"),
@@ -846,6 +855,7 @@ class Lab:
 
     def render(self) -> None:
         """Everything that shows the runs, from disk, the ticks and the cards, in one pass."""
+        self._draw_sort()
         self._draw_list()
         self._draw_compare()
         self._draw_saved()
@@ -854,17 +864,42 @@ class Lab:
         self._draw_url()
 
     # ------------------------------------------------------------------ the runs
+    def _listing(self) -> tuple[list[dict[str, Any]], str]:
+        """The runs the filter lists, in the order asked, and the words of a condition it
+        cannot read (:func:`view.listed`)."""
+        listed, refused = view.listed(self.runs(), self.run_filter.value_input or "",
+                                      self.form.fields)
+        return view.ordered(listed, self.sort_by.value, self._highest), refused
+
     def _listed(self) -> list[dict[str, Any]]:
-        return view.matching(self.runs(), self.run_filter.value_input or "")
+        return self._listing()[0]
+
+    def _draw_sort(self) -> None:
+        """The Sort by menu, offering the numbers the piece's runs save now, a number no longer
+        offered giving way to newest first; and the filter's hint, the piece's own."""
+        groups = view.sort_options(self.runs(), _WORDS)
+        if groups != self.sort_by.groups:
+            offered = [v for group in groups.values() for v in group.values()]
+            self.sort_by.param.update(groups=groups, value=self.sort_by.value
+                                      if self.sort_by.value in offered else view.NEWEST)
+        hint = view.filter_hint(self.form.fields)
+        if self.run_filter.placeholder != hint:
+            self.run_filter.placeholder = hint
+
+    def _turn_sort(self) -> None:
+        self._highest = not self._highest
+        self.sort_way.label = say("runs.highest" if self._highest else "runs.lowest")
+        self._draw_list()
 
     def _draw_list(self) -> None:
-        listed = self._listed()
+        listed, refused = self._listing()
         colour = {name: _colour(i) for i, name in enumerate(self.shown)}
-        self.run_list.rows = [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],
-                               "colour": colour.get(r["name"], "")}
-                              for r in view.run_rows(listed)]
-        self.run_list.empty = (say("runs.none_listed") if self.runs()
-                               else say("runs.empty", command=self.piece["produced_by"]))
+        self.run_list.rows = [{**row, "colour": colour.get(row["name"], "")}
+                              for row in view.run_rows(listed, self.sort_by.value)]
+        self.run_list.empty = refused or (
+            say("runs.none_listed") if self.runs()
+            else say("runs.empty", command=self.piece["produced_by"]))
+        self.sort_way.visible = self.sort_by.value not in (view.NEWEST, view.BY_NAME)
         if list(self.run_list.shown) != self.shown:
             self.run_list.shown = list(self.shown)
         n = len(self.runs())
@@ -2221,6 +2256,8 @@ class Lab:
                    sizing_mode="stretch_width"),
             pn.Row(self.run_filter, self.all_btn, self.none_btn, stylesheets=[skin.BAR],
                    sizing_mode="stretch_width"),
+            pn.Row(_html(html.escape(say("runs.sort")), style=_LABEL), self.sort_by,
+                   self.sort_way, stylesheets=[skin.BAR], sizing_mode="stretch_width"),
             self.run_list,
             pn.Row(_h2(say("compare.heading")), self.compare_count, stylesheets=[skin.BAR],
                    sizing_mode="stretch_width", margin=(14, 0, 0, 0)),
