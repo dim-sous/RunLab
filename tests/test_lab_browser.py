@@ -159,6 +159,43 @@ def test_the_runs_in_progress_move_on_the_page_as_the_runs_do(tmp_path, toy_inst
         assert run.state == "stopped" and not errors, errors
 
 
+#: Where a box is scrolled: ``[its top, the most it can scroll]``, both in pixels.
+_SCROLL = "el => [el.scrollTop, el.scrollHeight - el.clientHeight]"
+
+
+def test_a_failed_runs_whole_error_opens_under_its_line_at_its_end(tmp_path, toy_installed) -> None:
+    """1.19: Whole error opens the error under the red line, scrolled to its end, where the
+    piece's own line is; it stays open, still at its end, while the clocks redraw the strip; Hide
+    it shuts it. A refusal's red line is its whole error: no button."""
+    with _served(tmp_path) as (page, errors, root, out_dir):
+        _shows(page, "Nothing running")
+        for name, words in (("crashed", ["fail=crash", "noisy=true"]), ("refused", ["amplitude=-1"])):
+            jobs.QUEUE.submit("wave", planned(name, words), root=root, out_dir=out_dir)
+        _shows(page, "2 failed")
+        page.locator("button", has_text="Runs in progress").click()
+        crashed = page.locator(".job", has_text="crashed")
+        refused = page.locator(".job", has_text="refused")
+        playwright.expect(crashed.locator(".err")).to_have_text(
+            "RuntimeError: the wave was told to fail")
+        playwright.expect(refused.locator("button.more")).to_be_hidden()
+        box = crashed.locator("pre.whole")
+        playwright.expect(box).to_be_hidden()
+        crashed.get_by_role("button", name="Whole error", exact=True).click()
+        playwright.expect(box).to_be_visible()
+        assert re.search(r'File ".*wave\.py", line \d+, in run\n', box.inner_text())
+        assert "hello" not in box.inner_text(), "the error alone"
+        top, most = box.evaluate(_SCROLL)
+        assert most > 0 and top == most, "it scrolls, and opens at its end"
+        jobs.QUEUE.submit("wave", planned("long", ["delay=60"]), root=root, out_dir=out_dir)
+        _shows(page, "1 running")
+        page.wait_for_timeout(2500)                          # the clock redraws the strip
+        playwright.expect(box).to_be_visible()
+        assert box.evaluate(_SCROLL) == [most, most], "still open, still at its end"
+        crashed.get_by_role("button", name="Hide it", exact=True).click()
+        playwright.expect(box).to_be_hidden()
+        assert not errors, errors
+
+
 #: Every element under the page's shadow roots that carries a hover: a ``title``, or plotly's own
 #: ``data-title`` (a toolbar button's name, which its stylesheet shows on hover) -- as ``[which
 #: attribute, its words, the element's style, its class]``.
