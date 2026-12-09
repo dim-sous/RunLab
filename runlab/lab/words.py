@@ -45,6 +45,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "runs.sort": (), "runs.sort_newest": (), "runs.sort_name": (), "runs.highest": (),
     "runs.lowest": (),
     "runs.use": (), "runs.refly": (), "runs.delete": (), "runs.delete_label": ("name",),
+    "runs.note": (), "runs.note_label": ("name",),
     "runs.stale.piece": ("held", "piece"),
     "runs.stale.predates.one": ("fields",), "runs.stale.predates.many": ("fields",),
     "runs.stale.gone.one": ("fields",), "runs.stale.gone.many": ("fields",),
@@ -59,7 +60,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     # the compare table
     "compare.heading": (), "compare.settings": (),
     "compare.settings_none": (), "compare.settings_differing": (), "compare.settings_all": (),
-    "compare.empty": (), "compare.corner": (), "compare.no_value": (),
+    "compare.empty": (), "compare.corner": (), "compare.no_value": (), "compare.note": (),
     "compare.numbers_group": (), "compare.constants": (),
     "compare.files": (), "compare.file_gone": ("size",),
     "compare.alone.one": ("n",), "compare.alone.many": ("n",),

@@ -48,6 +48,7 @@ from runlab.figure.style import series_color
 from runlab.figure.twin import figure_of
 from runlab.project import title
 from runlab.record import MESSAGES, capital
+from runlab.record.files import note_of
 from runlab.runner import planned
 
 from . import frames, jobs, shaping, skin, state, view
@@ -673,8 +674,11 @@ class Lab:
         self.run_list = RunList(rows=[], shown=[], sizing_mode="stretch_width", styles=skin.RUNS,
                                 words={"use": say("runs.use"), "refly": say("runs.refly"),
                                        "delete": say("runs.delete"),
-                                       "delete_label": word("runs.delete_label")})
+                                       "delete_label": word("runs.delete_label"),
+                                       "note": say("runs.note"),
+                                       "note_label": word("runs.note_label")})
         self.run_list.on_use = self.open_drawer
+        self.run_list.on_note = self.write_note
         self.run_list.on_refly = self.refly
         self.run_list.on_delete = self._ask_delete_run
         self.run_list.param.watch(lambda e: self._on_shown(list(e.new)), "shown")
@@ -958,6 +962,19 @@ class Lab:
                   for row in rows])
 
     # ------------------------------------------------------------------ deleting
+    def write_note(self, name: str, words: str) -> None:
+        """Keep ``words`` as the note on the run ``name`` (1.22), on one line, its line breaks
+        read as spaces, beside its run file (:func:`record.files.note_of`); empty words take its
+        note away. Then the runs are listed again."""
+        run = {r["name"]: r for r in self.runs()}[name]
+        note = note_of(run["path"])
+        line = " ".join(words.splitlines()).strip()
+        if line:
+            note.write_text(line + "\n", encoding="utf-8")
+        else:
+            note.unlink(missing_ok=True)
+        self.reload()
+
     def _ask_delete_run(self, name: str) -> None:
         path = f"{self.out_dir}/{self.piece['name']}/{name}"
         files = next((len(r["files"]) for r in self.runs() if r["name"] == name), 0)

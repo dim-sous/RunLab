@@ -20,7 +20,8 @@ class CompareTable(JSComponent):
     wide as its pane, whatever it holds (RCWS's): the words take :data:`skin.TERMS_SHARE` per
     cent of it, the runs share the rest equally, a long name or value wraps inside its own
     column, and when the runs' columns would fall under :data:`skin.RUN_MIN_PX` it scrolls
-    sideways with the words held in place."""
+    sideways with the words held in place. A ``note`` row (1.22) is written as text, from the
+    left of each column."""
 
     heads = param.List(default=[], item_type=str)
     corner = param.String(default="")
@@ -54,7 +55,7 @@ class CompareTable(JSComponent):
           }
           const click = r.kind === 'number';
           const tr = el('tr', [r.differs ? 'differs' : '', click ? 'click' : '',
-                               r.open ? 'open' : ''].join(' ').trim());
+                               r.open ? 'open' : '', r.kind === 'note' ? 'note' : ''].join(' ').trim());
           const term = el('td', '', r.term);
           if (click) term.addEventListener('click', () => model.send_msg({ number: r.key }));
           tr.append(term);

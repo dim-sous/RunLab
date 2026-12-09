@@ -1082,6 +1082,34 @@ def test_the_filter_lists_the_runs_holding_every_word_and_all_and_none_tick_them
     assert lab.shown == ["second"], "a run the filter does not list keeps its tick"
 
 
+def test_a_note_written_from_a_runs_row_is_kept_on_one_line_and_found_by_the_filter(
+        two_runs) -> None:
+    """Enter sends the box's words (1.22): kept beside the run file on one line, its line breaks
+    read as spaces; shown under the run's name and first in the compare table; found by the
+    filter; an empty box takes the note away. The run file is untouched, so the run keeps its
+    place."""
+    root, out_dir = two_runs
+    folder = Path(root) / out_dir / "wave"
+    before = (folder / "first.json").stat().st_mtime_ns
+    lab, *_ = _lab(two_runs)
+
+    def row() -> dict:
+        return next(r for r in lab.run_list.rows if r["name"] == "first")
+
+    lab.run_list._handle_msg({"note": "first", "text": "  louder,\nto hear the noise "})
+    assert (folder / "first.note.txt").read_text(encoding="utf-8") == "louder, to hear the noise\n"
+    assert (folder / "first.json").stat().st_mtime_ns == before
+    assert _names(lab) == ["second", "first"] and row()["note"] == "louder, to hear the noise"
+    _tick(lab, "first")
+    assert lab.compare_table.rows[0]["values"] == ["—", "louder, to hear the noise"]
+    lab.run_filter.value_input = "fir noise"
+    assert _names(lab) == ["first"], "each word in the name or in the note"
+    lab.run_filter.value_input = ""
+    lab.run_list._handle_msg({"note": "first", "text": "   "})
+    assert not (folder / "first.note.txt").exists() and row()["note"] == ""
+    assert lab.compare_table.rows[0]["values"] == ["—", "—"]
+
+
 def test_deleting_a_run_asks_first_and_then_takes_only_its_record(two_runs, capsys) -> None:
     root, out_dir = two_runs
     lab, _queue, _ticker, toasts = _lab(two_runs)

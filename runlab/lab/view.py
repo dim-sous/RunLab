@@ -47,13 +47,14 @@ def size(n: int) -> str:
 
 
 def run_rows(runs: list[dict[str, Any]], by: str = "") -> list[dict[str, Any]]:
-    """One row per run: its name, why it cannot be read -- empty for a readable run -- and a line
-    for each way its file departs from what its piece reads now. What sets a run apart is the
-    compare table's to say, not the row's (RCWS ``view.run_rows``); but for ``value``, the
-    number ``by`` names when the list is sorted by it (:func:`ordered`, 1.21), else empty."""
+    """One row per run: its name, why it cannot be read -- empty for a readable run -- a line
+    for each way its file departs from what its piece reads now, and the note written on it
+    (1.22; empty for none). What sets a run apart is the compare table's to say, not the row's
+    (RCWS ``view.run_rows``); but for ``value``, the number ``by`` names when the list is sorted
+    by it (:func:`ordered`, 1.21), else empty."""
     valued = by in _numbers_of(runs)
     return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],
-             "value": text((r.get("numbers") or {}).get(by)) if valued else ""}
+             "note": r.get("note", ""), "value": text((r.get("numbers") or {}).get(by)) if valued else ""}
             for r in runs]
 
 
@@ -83,7 +84,8 @@ def _number(value: Any) -> float | None:
 
 def listed(runs: list[dict[str, Any]], query: str,
            fields: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
-    """The runs whose names hold every word of ``query``, each anywhere (``Ts 0.1``), and that
+    """The runs whose names or notes hold every word of ``query``, each anywhere in either
+    (``Ts 0.1``; notes from 1.22), and that
     meet every condition in it (1.21): ``amplitude >= 2`` on a setting of ``fields``,
     ``rms_y < 1`` on a number the runs save, a name read as a setting's first. ``<``, ``<=``,
     ``>`` and ``>=`` compare numbers; ``=`` and ``!=`` numbers as numbers, anything else as the
@@ -117,7 +119,8 @@ def listed(runs: list[dict[str, Any]], query: str,
             as_text(held).lower() == typed.lower())
         return same if op == "=" else not same
 
-    return [r for r in runs if all(w in r["name"].lower() for w in words)
+    return [r for r in runs
+            if all(w in r["name"].lower() or w in r.get("note", "").lower() for w in words)
             and all(meets(r, *t) for t in tests)], ""
 
 
@@ -261,7 +264,8 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                  settings: str = "none", constants: list[Any] | None = None,
                  declared: list[dict[str, Any]] | None = None,
                  words: str = "names") -> list[dict[str, Any]]:
-    """The shown runs column by column: the NUMBERS, in the groups their record declares
+    """The shown runs column by column: first the note written on each (1.22; an em dash for
+    none, never marked as differing), then the NUMBERS, in the groups their record declares
     (``Number.group``; ``"Numbers"`` for a file written before groups) and the headline ones
     first within a group; then, whatever ``settings`` asks, where each run came from
     (:func:`_origin_rows`, 1.20); then, as ``settings`` asks (:data:`SETTINGS`), the settings
@@ -304,6 +308,9 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                      "values": [text(v) for v in held],
                      "differs": len({as_text(v) for v in held}) > 1})
 
+    if runs:
+        rows.append({"kind": "note", "group": "", "key": "", "term": say("compare.note"),
+                     "values": [text(r.get("note") or None) for r in runs], "differs": False})
     for group in groups:
         in_group = [n for n in order
                     if (specs[n].get("group") or say("compare.numbers_group")) == group]
