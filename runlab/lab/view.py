@@ -44,16 +44,20 @@ def size(n: int) -> str:
 
 
 def run_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One row per run: its name, why it cannot be read -- empty for a readable run -- and a line
-    for each way its file departs from what its piece reads now. What sets a run apart is the
-    compare table's to say, not the row's (RCWS ``view.run_rows``)."""
-    return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"]} for r in runs]
+    """One row per run: its name, why it cannot be read -- empty for a readable run -- a line
+    for each way its file departs from what its piece reads now, and the note written on it
+    (1.22; empty for none). What sets a run apart is the compare table's to say, not the row's
+    (RCWS ``view.run_rows``)."""
+    return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],
+             "note": r.get("note", "")} for r in runs]
 
 
 def matching(runs: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
-    """The runs whose names hold every word of ``query``, each anywhere (``Ts 0.1``)."""
+    """The runs whose names or notes hold every word of ``query``, each anywhere in either
+    (``Ts 0.1``; notes from 1.22)."""
     words = query.lower().split()
-    return [r for r in runs if all(w in r["name"].lower() for w in words)]
+    return [r for r in runs
+            if all(w in r["name"].lower() or w in r.get("note", "").lower() for w in words)]
 
 
 def varying(runs: list[dict[str, Any]], fields: list[dict[str, Any]]) -> list[str]:
@@ -137,7 +141,8 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                  settings: str = "none", constants: list[Any] | None = None,
                  declared: list[dict[str, Any]] | None = None,
                  words: str = "names") -> list[dict[str, Any]]:
-    """The shown runs column by column: the NUMBERS, in the groups their record declares
+    """The shown runs column by column: first the note written on each (1.22; an em dash for
+    none, never marked as differing), then the NUMBERS, in the groups their record declares
     (``Number.group``; ``"Numbers"`` for a file written before groups) and the headline ones
     first within a group; then, as ``settings`` asks (:data:`SETTINGS`), the settings group by
     group and the CONSTANTS a run used beyond its Config (``constants``: one dict per run, read
@@ -179,6 +184,9 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                      "values": [text(v) for v in held],
                      "differs": len({as_text(v) for v in held}) > 1})
 
+    if runs:
+        rows.append({"kind": "note", "group": "", "key": "", "term": say("compare.note"),
+                     "values": [text(r.get("note") or None) for r in runs], "differs": False})
     for group in groups:
         in_group = [n for n in order
                     if (specs[n].get("group") or say("compare.numbers_group")) == group]

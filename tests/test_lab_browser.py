@@ -583,6 +583,61 @@ def test_a_runs_files_show_in_the_compare_table_and_go_with_the_run(tmp_path, to
         assert run.state == "stopped" and not errors[switched:], errors[switched:]
 
 
+#: The cells of the compare table's first row, as written (``textContent``: its CSS cases none).
+_FIRST_ROW = """() => {
+  const find = root => { for (const el of root.querySelectorAll('*')) {
+      if (el.matches('table.cmp')) return el;
+      if (el.shadowRoot) { const t = find(el.shadowRoot); if (t) return t; } } return null; };
+  const row = find(document).querySelector('tbody tr');
+  return [...row.children].map(td => td.textContent);
+}"""
+
+
+def test_a_note_is_written_from_its_runs_row_shown_compared_and_found(tmp_path) -> None:
+    """1.22: Note opens a box under the run's name; Enter keeps its words beside the run file,
+    shown under the name and first in the compare table, and the filter finds them; Escape
+    leaves the note as it was; an empty box takes it away, and its file goes."""
+    with _served(tmp_path, "?shown=first,second") as (page, errors, root, out_dir):
+        note = Path(root) / out_dir / "wave" / "first.note.txt"
+        row = page.locator(".run", has_text="first").first
+        box = page.get_by_role("textbox", name="Note on first", exact=True)
+        row.hover()
+        row.locator("button.write").click()
+        box.wait_for()
+        assert box.input_value() == "" and box.evaluate("e => e === e.getRootNode().activeElement")
+        box.fill("louder, to hear the noise")
+        box.press("Enter")
+        page.locator(".remark", has_text="louder, to hear the noise").wait_for()
+        settled(note.is_file, lambda: "no note file")
+        assert note.read_text(encoding="utf-8") == "louder, to hear the noise\n"
+        assert box.count() == 0, "Enter shuts the box"
+        _shows(page, "louder, to hear the noise")
+        assert page.evaluate(_FIRST_ROW) == ["Note", "louder, to hear the noise", "—"], \
+            "first in the compare table, an em dash for the run with none"
+        page.get_by_placeholder("Filter runs").fill("noise")
+        _shows(page, "1 listed")
+        assert page.locator(".run").count() == 1
+        page.get_by_placeholder("Filter runs").fill("")
+        page.locator(".run", has_text="second").wait_for()
+
+        row.hover()
+        row.locator("button.write").click()
+        assert box.input_value() == "louder, to hear the noise", "the box holds the note"
+        box.fill("something else")
+        box.press("Escape")
+        box.wait_for(state="detached")
+        assert note.read_text(encoding="utf-8") == "louder, to hear the noise\n"
+        assert page.locator(".remark").all_inner_texts() == ["louder, to hear the noise"]
+
+        row.hover()
+        row.locator("button.write").click()
+        box.fill("")
+        box.press("Enter")
+        page.locator(".remark").wait_for(state="detached")
+        settled(lambda: not note.exists(), lambda: "the note file is left")
+        assert not errors, errors
+
+
 def test_a_matrix_and_a_date_are_typed_refused_run_compared_and_loaded_back(tmp_path,
                                                                            toy_installed) -> None:
     """Branch R5: the fit's Scale (a matrix) and Day (a calendar date), settings of other kinds

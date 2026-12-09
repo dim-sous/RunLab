@@ -131,6 +131,8 @@ table.cmp tr.click:hover td:first-child {{ text-decoration: underline dotted;
                                            text-underline-offset: 3px; color: {INK}; }}
 table.cmp tr.open td:first-child {{ font-weight: 600; color: {INK}; }}
 table.cmp tr:last-child td {{ border-bottom: 0; }}
+table.cmp tr.note td {{ vertical-align: top; }}
+table.cmp tr.note td + td {{ text-align: left; font-family: {SANS}; font-style: italic; }}
 .empty {{ font-size: 13px; color: {INK3}; padding: 10px 12px; }}
 """
 
@@ -197,7 +199,7 @@ INDEX_BOX = {"border-bottom": f"1px solid {LINE}", "padding-bottom": "4px"}
 #: run's reason under it.
 LIST = f"""
 .list {{ background: {PAPER}; border-radius: 6px; overflow: hidden; font-family: {SANS}; }}
-.run {{ display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center;
+.run {{ display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto auto; align-items: center;
         gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid {LINE}; cursor: pointer; }}
 .run.flat {{ grid-template-columns: minmax(0, 1fr) auto; cursor: default; }}
 .run.flat .when {{ white-space: normal; }}
@@ -214,6 +216,12 @@ LIST = f"""
          overflow: hidden; text-overflow: ellipsis; }}
 .why {{ font-size: 12px; color: {SIGNAL}; margin-top: 1px; }}
 .note {{ font-size: 12px; color: {INK3}; margin-top: 1px; }}
+.remark {{ font-size: 12.5px; color: {INK2}; font-style: italic; margin-top: 1px;
+           overflow-wrap: anywhere; }}
+.notebox {{ display: block; width: 100%; box-sizing: border-box; margin-top: 4px;
+            font: 12.5px {SANS}; color: {INK}; background: {PAPER}; border: 1px solid {LINE2};
+            border-radius: 4px; padding: 3px 6px; }}
+.notebox:focus {{ outline: none; border-color: {ACCENT}; }}
 .run.stale {{ cursor: default; }}
 .run.stale .name {{ color: {INK3}; }}
 .act {{ visibility: hidden; font: 12px {SANS}; color: {INK2}; background: {PAPER};

@@ -28,6 +28,13 @@ def kept(path: str | os.PathLike[str]) -> Path:
     return path.parent / f"{path.stem}.files"
 
 
+def note_of(path: str | os.PathLike[str]) -> Path:
+    """The file holding the note written on the run saved as ``path`` (1.22): one line of plain
+    text, written from the Lab's run list, never by the run."""
+    path = Path(path)
+    return path.parent / f"{path.stem}.note.txt"
+
+
 def waiting(path: str | os.PathLike[str]) -> Path:
     """The folder a run in progress writes into, until it ends well."""
     path = Path(path)
@@ -74,7 +81,9 @@ def writing(path: str | os.PathLike[str]) -> Iterator[None]:
 
 def keep(path: str | os.PathLike[str]) -> None:
     """The waiting folder takes the kept folder's place: what the earlier run of that name
-    wrote goes, and a run that wrote nothing keeps no folder."""
+    wrote goes, and a run that wrote nothing keeps no folder. The earlier run's note goes too
+    (:func:`note_of`): it was written on that run."""
+    note_of(path).unlink(missing_ok=True)
     old, new = kept(path), waiting(path)
     if old.is_dir():
         shutil.rmtree(old)

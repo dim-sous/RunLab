@@ -54,7 +54,8 @@ _ALLOWED = {# the declared project: its pieces, and its command and title -- wor
                                      # a setting inside a part, by its dotted name: its
                                      # declaration, and a run's values spread out by such names (1.2)
                                      "parameter_at", "flat"},
-            "runlab.record.files": {"kept", "discard"},
+            # and the note beside a run file, which the page writes, lists and deletes (1.22)
+            "runlab.record.files": {"kept", "discard", "note_of"},
             # the folder a draw of some runs writes into, where a card's Save writes too
             "runlab.cli": {"folder_of"},
             # how a record name and the form's words become runs, the command line's own rule

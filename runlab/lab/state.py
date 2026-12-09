@@ -17,15 +17,15 @@ from runlab.project import get_component, piece_names
 from runlab.record import (COMPONENT_KEY, FILES_KEY, NUMBER_SPECS_KEY, PANEL_GROUPS_KEY,
                              PANELS_KEY, differences, read_header)
 from runlab.record.config import fields_of, flat
-from runlab.record.files import kept
+from runlab.record.files import kept, note_of
 
 from .words import say, say_n
 
 #: The keys every listed record carries, and nothing else. ``stale``: why it cannot be shown,
 #: empty for one that can. ``notes``: a line for each way a file that can be shown departs
-#: from what its piece reads now.
+#: from what its piece reads now. ``note``: the note written on the run (1.22), empty for none.
 RECORD_KEYS = ("piece", "name", "path", "mtime", "panels", "panel_groups", "number_specs",
-               "numbers", "config", "provenance", "stale", "notes", "files")
+               "numbers", "config", "provenance", "stale", "notes", "files", "note")
 _CACHE: dict[str, tuple[tuple[float, int], dict[str, Any]]] = {}
 
 
@@ -47,7 +47,8 @@ def records(root: str, out_dir: str) -> list[dict[str, Any]]:
     """Every ``<root>/<out_dir>/<piece>/*.json``, newest first. An absent folder is an empty
     list; a file that is not a record is listed carrying the refusal as its ``stale`` words.
     Each file its run file lists (``files``: ``name``, ``bytes``) carries ``there``, whether
-    it is in the run's folder now, read at every listing."""
+    it is in the run's folder now, and each run its ``note`` (:func:`record.files.note_of`),
+    both read at every listing: neither changes the run file."""
     rows = []
     for name in piece_names():
         folder = Path(root) / out_dir / name
@@ -56,9 +57,11 @@ def records(root: str, out_dir: str) -> list[dict[str, Any]]:
         for path in folder.iterdir():
             if path.suffix == ".json" and path.is_file():
                 row = _record(path, name)
-                rows.append({**row, "files": [
+                note = note_of(path)
+                text = note.read_text(encoding="utf-8").strip() if note.is_file() else ""
+                rows.append({**row, "note": text, "files": [
                     {**f, "there": (kept(path) / f["name"]).is_file()} for f in row["files"]]}
-                            if row["files"] else row)
+                            if text or row["files"] else row)
     rows.sort(key=lambda r: r["mtime"], reverse=True)
     return rows
 
@@ -81,7 +84,7 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
     not take the page down with it."""
     row = {"piece": piece, "name": path.stem, "path": str(path), "mtime": mtime,
            "panels": [], "panel_groups": {}, "number_specs": [], "numbers": {}, "config": {},
-           "provenance": {}, "stale": "", "notes": [], "files": []}
+           "provenance": {}, "stale": "", "notes": [], "files": [], "note": ""}
     try:
         header = read_header(path)                    # the authority on what a record is
     except ValueError as exc:

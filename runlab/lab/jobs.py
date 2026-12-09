@@ -40,7 +40,7 @@ import param
 from runlab.project import out_dir as project_out_dir
 from runlab.project import command, get_component, piece_names
 from runlab.record.config import coerce_value, fields_of, parameter_at
-from runlab.record.files import discard, kept
+from runlab.record.files import discard, kept, note_of
 
 from .form import as_text
 from .state import RUN_FILES
@@ -174,7 +174,8 @@ _DRAWN = (".png", ".csv", ".png.json", ".csv.json", ".html", ".html.json", "plot
 def delete(piece: str, records: Sequence[str] = (), folders: Sequence[str] = (), *,
            root: str, out_dir: Optional[str] = None) -> list[str]:
     """Delete the named records (``<out_dir>/<piece>/<name>.json``), each with the folder of
-    files its run wrote (``<name>.files/``), and the named folders of saved pictures
+    files its run wrote (``<name>.files/``) and its note (``<name>.note.txt``, 1.22), and the
+    named folders of saved pictures
     (``<out_dir>/<piece>/<name>/``, which hold only what a Save writes: ``.png``, ``.csv``,
     ``.html`` and their ``.json`` sidecars, and ``plotly.min.js``), and return what went, as paths under ``root``. Anything else is
     refused in words and nothing is deleted: a name that is not a record's, a path outside the
@@ -215,6 +216,9 @@ def delete(piece: str, records: Sequence[str] = (), folders: Sequence[str] = (),
         if kept(path).is_dir():
             shutil.rmtree(kept(path))
             gone.append(str(kept(path)) + os.sep)
+        if note_of(path).is_file():
+            note_of(path).unlink()
+            gone.append(str(note_of(path)))
     for path in pictures:
         for f in os.listdir(path):
             os.remove(os.path.join(path, f))

@@ -21,6 +21,7 @@ from runlab.lab.words import say
 from runlab.project import get_component, piece_names
 from runlab.record import AbsentField, differences
 from runlab.record.config import coerce_value, fields_of
+from runlab.record.files import note_of
 
 
 @pytest.fixture
@@ -252,6 +253,25 @@ def test_a_record_is_re_read_only_when_its_file_changes(two_runs) -> None:
     assert after is not before and after["name"] == before["name"]
 
 
+def test_a_runs_note_is_read_at_every_listing_and_its_run_file_is_untouched(two_runs) -> None:
+    """Written or deleted between two listings, it shows at the second (1.22); the run file is
+    not re-read for it, and keeps its place among the runs."""
+    root, out_dir = two_runs
+
+    def first() -> dict:
+        return next(r for r in state.records(root, out_dir) if r["name"] == "first")
+
+    before = first()
+    assert before["note"] == ""
+    note = note_of(before["path"])
+    note.write_text("  louder, to hear the noise \n", encoding="utf-8")
+    assert first()["note"] == "louder, to hear the noise"
+    assert first()["mtime"] == before["mtime"]
+    assert [r["name"] for r in state.records(root, out_dir)] == ["second", "first"]
+    note.unlink()
+    assert first() is before, "with no note, the row read before"
+
+
 @pytest.mark.parametrize("body,words", [('{"a": 1}', "carries no 'component' header"),
                                          ("not json at all", "not JSON")])
 def test_a_json_that_is_not_a_record_is_listed_with_the_refusal_as_its_words(
@@ -346,15 +366,15 @@ def test_a_rail_row_is_the_runs_name_why_it_cannot_be_read_and_how_its_file_diff
     runs = [{"piece": "wave", "name": "a", "config": {"amplitude": 5.0},
              "provenance": {"date": "2026-10-04T18:02:11+00:00", "git_sha": "0ff4c32abc",
                             "git_dirty": True},
-             "stale": "", "notes": []},
+             "stale": "", "notes": [], "note": "louder, to hear the noise"},
             {"piece": "wave", "name": "c", "config": {}, "provenance": {},
              "stale": "", "notes": ["predates the field y"]},
             {"piece": "wave", "name": "d", "config": {}, "provenance": {},
              "stale": "is a 'lag' record in the wave folder", "notes": []}]
     assert view.run_rows(runs) == [
-        {"name": "a", "stale": "", "notes": []},
-        {"name": "c", "stale": "", "notes": ["predates the field y"]},
-        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": []}]
+        {"name": "a", "stale": "", "notes": [], "note": "louder, to hear the noise"},
+        {"name": "c", "stale": "", "notes": ["predates the field y"], "note": ""},
+        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": [], "note": ""}]
     assert view.when(runs[0]) == "2026-10-04 18:02 · 0ff4c32" and view.when(runs[1]) == ""
     assert view.text(None) == "—" and view.text(0.123456) == "0.1235" and view.text(True) == "true"
 
@@ -381,12 +401,15 @@ def test_the_chart_list_is_the_panels_the_shown_runs_declare_in_their_own_order(
 
 
 def test_the_compare_table_puts_the_numbers_first_and_the_settings_by_group(piece) -> None:
-    runs = [_run("a", {"rms_y": 0.00267, "run_time_s": 3.0},
-                 {"amplitude": 1.0, "samples": 40, "shape": "sine"}),
+    runs = [dict(_run("a", {"rms_y": 0.00267, "run_time_s": 3.0},
+                      {"amplitude": 1.0, "samples": 40, "shape": "sine"}), note="louder"),
             _run("b", {"rms_y": 0.00412}, {"amplitude": 5.0, "samples": 40, "shape": "sine"})]
     rows = view.compare_rows(runs, piece["fields"], settings="all")
 
-    assert rows[0] == {"kind": "head", "group": "Outputs", "key": "", "term": "Outputs",
+    assert rows[0] == {"kind": "note", "group": "", "key": "", "term": "Note",
+                       "values": ["louder", "—"], "differs": False}, \
+        "the notes first, an em dash for a run with none, never marked as differing"
+    assert rows[1] == {"kind": "head", "group": "Outputs", "key": "", "term": "Outputs",
                        "values": [], "differs": False}
     numbers = [r for r in rows if r["kind"] == "number"]
     assert [r["key"] for r in numbers] == ["rms_y", "run_time_s"], "a row opens its card"
@@ -400,7 +423,7 @@ def test_the_compare_table_puts_the_numbers_first_and_the_settings_by_group(piec
         "the numbers alone until the settings are asked for"
     old = [dict(r, number_specs=[{k: v for k, v in s.items() if k != "group"} for s in _SPECS])
            for r in runs]
-    assert view.compare_rows(old, piece["fields"])[0]["term"] == "Numbers", \
+    assert view.compare_rows(old, piece["fields"])[1]["term"] == "Numbers", \
         "a file written before groups lists its numbers under one heading"
     by_term = {r["term"]: r for r in rows if r["kind"] == "setting"}
     fields = {f["name"]: f for f in piece["fields"]}

@@ -14,6 +14,7 @@ import pytest
 import runlab
 from runlab import cli
 from runlab.lab import jobs, state, view
+from runlab.record.files import note_of
 from runlab.runner import planned
 from runlab.testing import check_project
 from tests.stand_ins import settled
@@ -75,6 +76,21 @@ def test_a_run_again_under_one_name_replaces_the_folder(tmp_path) -> None:
     assert not (tmp_path / "fit" / "one.files" / "left-over.txt").exists()
 
 
+def test_a_note_sits_beside_its_run_file_and_a_new_run_of_that_name_drops_it(tmp_path) -> None:
+    """The note was written on the earlier run (1.22): a run that fails leaves it, as it leaves
+    that run's files; a run that ends well under the same name drops it."""
+    path = _fit(tmp_path, "one")
+    note = note_of(path)
+    assert note == tmp_path / "fit" / "one.note.txt"
+    note.write_text("the first fit\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="the fit was told to fail"):
+        _fit(tmp_path, "one", "slope=5", "fail=true")
+    assert note.read_text(encoding="utf-8") == "the first fit\n"
+    _fit(tmp_path, "one", "slope=5")
+    assert not note.exists()
+    assert sorted(p.name for p in (tmp_path / "fit").iterdir()) == ["one.files", "one.json"]
+
+
 def test_the_folder_is_refused_in_words_where_there_is_none(tmp_path) -> None:
     with pytest.raises(LookupError, match="no run is in progress"):
         runlab.run_files()
@@ -123,6 +139,19 @@ def test_deleting_a_run_takes_its_folder_and_says_so(tmp_path) -> None:
     assert gone == [os.path.join("results", "fit", "one.json"),
                     os.path.join("results", "fit", "one.files") + os.sep]
     assert sorted(p.name for p in (out / "fit").iterdir()) == ["two.files", "two.json"]
+
+
+def test_deleting_a_run_takes_its_note_and_says_so(tmp_path) -> None:
+    out = tmp_path / "results"
+    _fit(out, "one"), _fit(out, "two")
+    for name in ("one", "two"):
+        note_of(out / "fit" / f"{name}.json").write_text(f"on {name}\n", encoding="utf-8")
+    gone = jobs.delete("fit", records=["one"], root=str(tmp_path), out_dir="results")
+    assert gone == [os.path.join("results", "fit", "one.json"),
+                    os.path.join("results", "fit", "one.files") + os.sep,
+                    os.path.join("results", "fit", "one.note.txt")]
+    assert sorted(p.name for p in (out / "fit").iterdir()) == [
+        "two.files", "two.json", "two.note.txt"]
 
 
 def test_the_page_lists_each_runs_files_by_size_and_says_which_is_gone(tmp_path) -> None:
