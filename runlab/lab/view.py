@@ -139,9 +139,10 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                  words: str = "names") -> list[dict[str, Any]]:
     """The shown runs column by column: the NUMBERS, in the groups their record declares
     (``Number.group``; ``"Numbers"`` for a file written before groups) and the headline ones
-    first within a group; then, as ``settings`` asks (:data:`SETTINGS`), the settings group by
-    group and the CONSTANTS a run used beyond its Config (``constants``: one dict per run, read
-    off the loaded record, ``None`` for a run that carries none; nested dicts read
+    first within a group; then, whatever ``settings`` asks, where each run came from
+    (:func:`_origin_rows`, 1.20); then, as ``settings`` asks (:data:`SETTINGS`), the settings
+    group by group and the CONSTANTS a run used beyond its Config (``constants``: one dict per
+    run, read off the loaded record, ``None`` for a run that carries none; nested dicts read
     ``group · key``). Each group opens with a ``head`` row of its own name.
 
     Every value is the one its record holds, worded by :func:`text`; a number a run does not
@@ -187,6 +188,8 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
             label, unit = number_words(specs[name], words)    # by name or by symbol
             add("number", group, name, f"{label} [{unit}]" if unit else label,
                 [r["numbers"].get(name) for r in runs])
+    if runs:
+        rows += _origin_rows(runs)
     if settings != "none":
         _settings_rows(add, runs, fields, settings, constants)
     wrote = [{"files": r.get("files") or []} for r in runs]
@@ -202,6 +205,50 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
                                     for f in held],
                          "differs": len({f and f["bytes"] for f in held}) > 1})
     return rows
+
+
+#: The rows of where a run came from that say whether its code differs (:func:`compare_count`):
+#: all but when it was made and how long it took.
+_NOT_CODE = ("date", "duration_s")
+
+
+def _origin_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Where each run came from, read off its provenance (1.20): the code version, whether it had
+    uncommitted edits, when it was made (to the minute, UTC, as saved), how long it took, and
+    every version it saved: Python's first, RunLab's last (``benchlab`` before the rename, 1.0),
+    the project's libraries between in the first run's order. An entry a run did not save is an
+    em dash. Whether a row differs is decided on the saved values, as in :func:`compare_rows`."""
+    group = say("compare.origin")
+    prov = [r.get("provenance") or {} for r in runs]
+    versions = [{("runlab" if k == "benchlab" else k): v for k, v in (p.get("versions") or {}).items()}
+                for p in prov]
+    out = [{"kind": "head", "group": group, "key": "", "term": group, "values": [],
+            "differs": False}]
+
+    def row(key: str, term: str, saved: list[Any], shown: list[Any]) -> None:
+        out.append({"kind": "origin", "group": group, "key": key, "term": term,
+                    "values": [text(v) for v in shown],
+                    "differs": len({as_text(v) for v in saved}) > 1})
+
+    shas = [p.get("git_sha") for p in prov]
+    row("git_sha", say("compare.code_version"), shas, shas)
+    dirty = [p.get("git_dirty") for p in prov]
+    row("git_dirty", say("compare.edits"), dirty,
+        [None if d is None else say("compare.edits_yes" if d else "compare.edits_none")
+         for d in dirty])
+    dates = [p.get("date") for p in prov]
+    row("date", say("compare.made"), dates,
+        [None if d is None else str(d)[:16].replace("T", " ") for d in dates])
+    took = [p.get("duration_s") for p in prov]
+    row("duration_s", say("compare.took"), took, took)
+    libs = _in_declared_order([{"libs": list(v)} for v in versions], "libs", lambda k: k)
+    # sorted, not in the first run's order alone: a 0.5.0 run, saved with no Python, put Python
+    # after RunLab when it was listed first.
+    for lib in sorted(libs, key=lambda k: {"python": 0, "runlab": 2}.get(k, 1)):
+        held = [v.get(lib) for v in versions]
+        row(f"versions.{lib}", {"python": say("compare.python"),
+                                "runlab": say("compare.runlab")}.get(lib, lib), held, held)
+    return out
 
 
 def _settings_rows(add, runs: list[dict[str, Any]], fields: list[dict[str, Any]], settings: str,
@@ -240,7 +287,8 @@ def compare_count(rows: list[dict[str, Any]], runs: list[dict[str, Any]],
     and numbers differ -- the settings counted whether or not the table shows them. Under one
     run nothing is being compared, so it does not say that nothing differs; under none it says
     nothing (the developer, 2026-12-07: "0 numbers; tick another run to compare" stood over the
-    table's own "No run shown: tick one above")."""
+    table's own "No run shown: tick one above"). Under several, it also says when the code
+    differs: the code version, the uncommitted edits or a version (1.20)."""
     if not runs:
         return ""
     numbers = sum(1 for r in rows if r["kind"] == "number")
@@ -248,7 +296,9 @@ def compare_count(rows: list[dict[str, Any]], runs: list[dict[str, Any]],
         return say_n("compare.alone", numbers)
     settings = len(varying(runs, fields))
     moved = sum(1 for r in rows if r["kind"] == "number" and r["differs"])
-    if not settings and not moved:
-        return say_n("compare.same", numbers)
-    return (say_n("compare.differ_settings", settings) + " · "
+    said = (say_n("compare.same", numbers) if not settings and not moved
+            else say_n("compare.differ_settings", settings) + " · "
             + say_n("compare.differ_numbers", moved))
+    code = any(r["kind"] == "origin" and r["differs"] and r["key"] not in _NOT_CODE
+               for r in rows)
+    return said + (" · " + say("compare.code_differs") if code else "")

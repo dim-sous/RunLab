@@ -28,6 +28,7 @@ import contextlib
 import json
 import re
 import socket
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -42,6 +43,7 @@ from runlab import cli
 from runlab.lab import jobs
 from runlab.lab.app import serve
 from runlab.runner import planned
+import tests.toy as toy
 from tests.stand_ins import settled
 from tests.toy import lag, wave
 
@@ -624,6 +626,38 @@ def test_a_matrix_and_a_date_are_typed_refused_run_compared_and_loaded_back(tmp_
         assert page.locator(scale).input_value() == "[[1.0, 0.0], [0.0, 0.5]]"
         assert page.locator(day).input_value() == "2026-02-03"
         assert not errors[switched:], errors[switched:]
+
+
+#: The compare table's rows as the browser holds them: each row's class, then its cells' words as
+#: written (a group's heading is shown in capitals by its style).
+_CMP = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('table.cmp tbody tr').forEach(tr => out.push(
+      [tr.className, ...Array.from(tr.children, td => td.textContent.trim())])); };
+  walk(document);
+  return out;
+}"""
+
+
+def test_where_each_run_came_from_shows_under_its_numbers_in_the_browser(tmp_path) -> None:
+    """#66: two runs of one commit ticked, the group of where each came from closes the compare
+    table while the settings are hidden; how long each took differs and is dressed as a
+    differing setting is, and the code does not differ."""
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=toy.ROOT, check=True,
+                          capture_output=True, text=True).stdout.strip()
+    with _served(tmp_path) as (page, errors, _root, _out_dir):
+        page.locator("button", has_text="All").first.click()
+        _shows(page, "2 shown", "Code version")
+        rows = page.evaluate(_CMP)
+        at = [r[1] for r in rows].index("Where it came from")
+        origin = {r[1]: r for r in rows[at + 1:]}
+        assert list(origin) == ["Code version", "Uncommitted edits", "Made", "Took [s]", "Python",
+                                *toy.LIBRARIES, "RunLab"]
+        assert origin["Code version"] == ["", "Code version", head, head]
+        assert origin["Took [s]"][0] == "differs"
+        assert not any("the code differs" in t for t in page.evaluate(_TEXT))
+        assert not errors, errors
 
 
 #: Load each face named (a CSS font, ``"500 16px 'IBM Plex Mono'"``) as the page would; the faces
