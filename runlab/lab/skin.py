@@ -275,6 +275,13 @@ STRIP_ROWS = f"""
         border-radius: 4px; padding: 2px 9px; cursor: pointer; }}
 .act:hover {{ color: {INK}; border-color: {INK3}; }}
 .err {{ grid-column: 1 / -1; color: {SIGNAL}; font-size: 12.5px; overflow-wrap: anywhere; }}
+.more {{ grid-column: 1 / -1; justify-self: start; font: 12px {SANS}; color: {INK2};
+         background: {PAPER}; border: 1px solid {LINE2}; border-radius: 4px; padding: 1px 8px;
+         cursor: pointer; }}
+.more:hover {{ color: {INK}; border-color: {INK3}; }}
+.whole {{ grid-column: 1 / -1; margin: 0; max-height: 140px; overflow: auto; white-space: pre;
+          font: 11.5px/1.4 {MONO}; color: {INK}; background: {GROUND}; border: 1px solid {LINE};
+          border-radius: 4px; padding: 6px 8px; }}
 """
 
 # -- what the layout boxes wear

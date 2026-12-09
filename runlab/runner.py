@@ -13,7 +13,8 @@ once the record is whole on disk. Everything else it or its piece writes goes to
 a time, so no print can be read as the answer and none lands after the error that ends the run. A
 refusal (``ValueError``, ``KeyError``, ``FileNotFoundError``, the errors the command line also
 turns into words) ends it with those words on one line of stderr, its last; any other failure
-ends it with its own traceback.
+ends it with its own traceback, which it also writes whole on the answer channel first,
+``{"error": "<traceback>"}``: the error alone, apart from what the piece printed before it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import itertools
 import json
 import os
 import sys
+import traceback
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -90,6 +92,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         path, _ = run_once(piece, [tuple(p) for p in json.loads(pairs)], name, out_dir)
     except (ValueError, KeyError, FileNotFoundError) as exc:     # the command line's refusals
         raise SystemExit(" ".join(str(exc).split())) from exc   # on one line: the strip's
+    except Exception:
+        _tell(answer)
+        raise
     answer.write(json.dumps({"saved": str(Path(path))}) + "\n")
     answer.close()
     return 0
@@ -104,12 +109,22 @@ def _refly(path: str) -> int:
     sys.stdout.flush()
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     sys.stdout.reconfigure(line_buffering=True)
-    found = refly(path)
+    try:
+        found = refly(path)
+    except Exception:
+        _tell(answer)
+        raise
     if not found.matches:
         raise SystemExit("not written: the re-flight differs -- " + "; ".join(found.differs[:3]))
     answer.write(json.dumps({"saved": str(Path(path))}) + "\n")
     answer.close()
     return 0
+
+
+def _tell(answer) -> None:
+    """Write the error being handled, whole, on the channel to the Lab, before it is raised on."""
+    answer.write(json.dumps({"error": traceback.format_exc()}) + "\n")
+    answer.flush()
 
 
 if __name__ == "__main__":

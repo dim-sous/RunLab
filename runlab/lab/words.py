@@ -66,6 +66,9 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "compare.same.one": ("n",), "compare.same.many": ("n",),
     "compare.differ_settings.one": ("n",), "compare.differ_settings.many": ("n",),
     "compare.differ_numbers.one": ("n",), "compare.differ_numbers.many": ("n",),
+    "compare.origin": (), "compare.code_version": (), "compare.edits": (),
+    "compare.edits_none": (), "compare.edits_yes": (), "compare.made": (), "compare.took": (),
+    "compare.python": (), "compare.runlab": (), "compare.code_differs": (),
     # the chart list
     "figures.heading": (), "figures.show_all": (), "figures.hide_all": (),
     "figures.open": ("open", "total"),
@@ -120,7 +123,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "strip.state.running": (), "strip.state.queued": (), "strip.state.done": (),
     "strip.state.failed": (), "strip.state.stopped": (),
     "strip.stop": (), "strip.dismiss": (), "strip.stop_label": ("name",),
-    "strip.dismiss_label": ("name",),
+    "strip.dismiss_label": ("name",), "strip.whole_error": (), "strip.hide_error": (),
     "strip.exit": ("code",), "strip.signal": ("signal",), "strip.not_started": ("words",),
     "strip.end_unread": ("words",), "strip.answer_unread": ("words",),
     # what a click says

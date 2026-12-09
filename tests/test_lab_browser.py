@@ -28,6 +28,7 @@ import contextlib
 import json
 import re
 import socket
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -42,6 +43,7 @@ from runlab import cli
 from runlab.lab import jobs
 from runlab.lab.app import serve
 from runlab.runner import planned
+import tests.toy as toy
 from tests.stand_ins import settled
 from tests.toy import lag, wave
 
@@ -157,6 +159,43 @@ def test_the_runs_in_progress_move_on_the_page_as_the_runs_do(tmp_path, toy_inst
         page.get_by_role("button", name="Stop long", exact=True).click()
         _shows(page, "1 stopped")
         assert run.state == "stopped" and not errors, errors
+
+
+#: Where a box is scrolled: ``[its top, the most it can scroll]``, both in pixels.
+_SCROLL = "el => [el.scrollTop, el.scrollHeight - el.clientHeight]"
+
+
+def test_a_failed_runs_whole_error_opens_under_its_line_at_its_end(tmp_path, toy_installed) -> None:
+    """1.19: Whole error opens the error under the red line, scrolled to its end, where the
+    piece's own line is; it stays open, still at its end, while the clocks redraw the strip; Hide
+    it shuts it. A refusal's red line is its whole error: no button."""
+    with _served(tmp_path) as (page, errors, root, out_dir):
+        _shows(page, "Nothing running")
+        for name, words in (("crashed", ["fail=crash", "noisy=true"]), ("refused", ["amplitude=-1"])):
+            jobs.QUEUE.submit("wave", planned(name, words), root=root, out_dir=out_dir)
+        _shows(page, "2 failed")
+        page.locator("button", has_text="Runs in progress").click()
+        crashed = page.locator(".job", has_text="crashed")
+        refused = page.locator(".job", has_text="refused")
+        playwright.expect(crashed.locator(".err")).to_have_text(
+            "RuntimeError: the wave was told to fail")
+        playwright.expect(refused.locator("button.more")).to_be_hidden()
+        box = crashed.locator("pre.whole")
+        playwright.expect(box).to_be_hidden()
+        crashed.get_by_role("button", name="Whole error", exact=True).click()
+        playwright.expect(box).to_be_visible()
+        assert re.search(r'File ".*wave\.py", line \d+, in run\n', box.inner_text())
+        assert "hello" not in box.inner_text(), "the error alone"
+        top, most = box.evaluate(_SCROLL)
+        assert most > 0 and top == most, "it scrolls, and opens at its end"
+        jobs.QUEUE.submit("wave", planned("long", ["delay=60"]), root=root, out_dir=out_dir)
+        _shows(page, "1 running")
+        page.wait_for_timeout(2500)                          # the clock redraws the strip
+        playwright.expect(box).to_be_visible()
+        assert box.evaluate(_SCROLL) == [most, most], "still open, still at its end"
+        crashed.get_by_role("button", name="Hide it", exact=True).click()
+        playwright.expect(box).to_be_hidden()
+        assert not errors, errors
 
 
 #: Every element under the page's shadow roots that carries a hover: a ``title``, or plotly's own
@@ -637,6 +676,18 @@ _ROWS = """() => {
 }"""
 
 
+#: The compare table's rows as the browser holds them: each row's class, then its cells' words as
+#: written (a group's heading is shown in capitals by its style).
+_CMP = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('table.cmp tbody tr').forEach(tr => out.push(
+      [tr.className, ...Array.from(tr.children, td => td.textContent.trim())])); };
+  walk(document);
+  return out;
+}"""
+
+
 def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) -> None:
     """#68: ``amplitude >= 2`` typed lists ``second`` alone and the count says so; a name the
     piece does not hold lists none and says the closest; Sort by RMS of y puts the larger
@@ -691,6 +742,26 @@ def test_the_filter_suggests_names_while_one_is_typed_and_none_after_an_operator
         assert picks.count() == 0, "a value goes after the operator, not a name"
         _shows(page, "1 listed")
         assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        assert not errors, errors
+
+
+def test_where_each_run_came_from_shows_under_its_numbers_in_the_browser(tmp_path) -> None:
+    """#66: two runs of one commit ticked, the group of where each came from closes the compare
+    table while the settings are hidden; how long each took differs and is dressed as a
+    differing setting is, and the code does not differ."""
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=toy.ROOT, check=True,
+                          capture_output=True, text=True).stdout.strip()
+    with _served(tmp_path) as (page, errors, _root, _out_dir):
+        page.locator("button", has_text="All").first.click()
+        _shows(page, "2 shown", "Code version")
+        rows = page.evaluate(_CMP)
+        at = [r[1] for r in rows].index("Where it came from")
+        origin = {r[1]: r for r in rows[at + 1:]}
+        assert list(origin) == ["Code version", "Uncommitted edits", "Made", "Took [s]", "Python",
+                                *toy.LIBRARIES, "RunLab"]
+        assert origin["Code version"] == ["", "Code version", head, head]
+        assert origin["Took [s]"][0] == "differs"
+        assert not any("the code differs" in t for t in page.evaluate(_TEXT))
         assert not errors, errors
 
 

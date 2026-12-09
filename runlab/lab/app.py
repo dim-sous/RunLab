@@ -779,6 +779,8 @@ class Lab:
         self.strip_rows = RunsInProgress(rows=[], sizing_mode="stretch_width",
                                          words={"stop": say("strip.stop"),
                                                 "dismiss": say("strip.dismiss"),
+                                                "whole_error": say("strip.whole_error"),
+                                                "hide_error": say("strip.hide_error"),
                                                 "stop_label": word("strip.stop_label"),
                                                 "dismiss_label": word("strip.dismiss_label")})
         self.strip_rows.on_stop = self._stop
@@ -2229,7 +2231,7 @@ class Lab:
         self.strip_rows.rows = [
             {"id": r.id, "name": r.name, "piece": labels.get(r.piece, r.piece), "state": r.state,
              "words": say(f"strip.state.{r.state}"), "clock": self._clock(r, now), "error": r.error,
-             "finished": r.finished}
+             "whole": r.whole_error, "finished": r.finished}
             for r in reversed(runs)]
 
     @staticmethod

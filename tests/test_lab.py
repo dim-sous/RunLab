@@ -352,13 +352,15 @@ def test_the_strip_says_each_state_and_stops_or_clears_a_run(two_runs) -> None:
     one, two, three = queue.runs()
     lab.strip_rows._handle_msg({"stop": two.id})      # its Stop: a queued run never starts
     assert toasts[-1] == "Stopping…" and two.state == "stopped"
-    started[0].end(1, "", "Traceback (most recent call last):\nValueError: no good\n")
+    whole = "Traceback (most recent call last):\nValueError: no good"
+    started[0].end(1, json.dumps({"error": whole + "\n"}), "the piece says hi\n" + whole + "\n")
     settled(lambda: one.finished and three.state == "running", lambda: _strip(lab))
     lab._poll()
     rows = _strip(lab)
     assert rows[0].startswith("three · Wave Running") and rows[1].startswith("two · Wave Stopped")
     assert rows[2].startswith("one · Wave Failed") and rows[2].endswith("ValueError: no good")
     assert [r["finished"] for r in lab.strip_rows.rows] == [False, True, True], "Stop, ✕, ✕"
+    assert [r["whole"] for r in lab.strip_rows.rows] == ["", "", whole], "the error alone"
     lab.strip_rows._handle_msg({"dismiss": one.id})  # its ✕
     assert [r.name for r in queue.runs()] == ["two", "three"] and len(_strip(lab)) == 2
     queue.stop_all()

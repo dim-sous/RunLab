@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
+import subprocess
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
+import tests.toy as toy
+from runlab import cli
 from runlab.cli import folder_of
 from runlab.lab import jobs, state, view
 from runlab.lab.form import Form, as_text, interval, term
@@ -395,7 +400,8 @@ def test_the_compare_table_puts_the_numbers_first_and_the_settings_by_group(piec
     assert numbers[1]["values"] == ["3", "—"], "a number a run does not carry is an em dash"
 
     heads = [r["term"] for r in rows if r["kind"] == "head"]
-    assert heads == ["Outputs", "Timing"] + list(dict.fromkeys(f["group"] for f in piece["fields"]))
+    assert heads == ["Outputs", "Timing", "Where it came from"] + list(
+        dict.fromkeys(f["group"] for f in piece["fields"]))
     assert [r["kind"] for r in view.compare_rows(runs, piece["fields"])].count("setting") == 0, \
         "the numbers alone until the settings are asked for"
     old = [dict(r, number_specs=[{k: v for k, v in s.items() if k != "group"} for s in _SPECS])
@@ -447,6 +453,93 @@ def test_a_row_differs_on_the_saved_values_not_on_the_words_they_are_shown_by(pi
     row = next(r for r in rows if r["kind"] == "number")
     assert row["values"] == ["0.002671", "0.002671"] and row["differs"]
     assert view.compare_count(rows, runs, piece["fields"]) == "0 settings · 1 number differ"
+
+
+def _commit(code: Path, message: str) -> str:
+    """A commit of nothing in the scratch repository ``code``; its short id."""
+    subprocess.run(["git", "-C", str(code), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-q", "--allow-empty", "-m", message], check=True)
+    return subprocess.run(["git", "-C", str(code), "rev-parse", "--short", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _origin(rows: list[dict]) -> dict[str, dict]:
+    return {r["term"]: r for r in rows if r["kind"] == "origin"}
+
+
+def test_where_two_runs_came_from_says_their_code_differs(piece, monkeypatch, tmp_path) -> None:
+    """Two runs of the made-up project in a repository of their own: a commit between them, and
+    the second made with an edit not committed (#66)."""
+    code = tmp_path / "code"
+    subprocess.run(["git", "init", "-q", str(code)], check=True)
+    monkeypatch.setattr(toy, "ROOT", code)
+    out = str(tmp_path / "results")
+    first = _commit(code, "one")
+    cli.main(["run", "wave", "--name", "first", "--out-dir", out])
+    second = _commit(code, "two")
+    (code / "edit.py").write_text("")
+    cli.main(["run", "wave", "--set", "amplitude=2", "--name", "second", "--out-dir", out])
+    runs = sorted(state.records(str(tmp_path), "results"), key=lambda r: r["name"])
+
+    rows = view.compare_rows(runs, piece["fields"])
+    heads = [r["term"] for r in rows if r["kind"] == "head"]
+    assert heads[-1] == "Where it came from", "under the numbers, the settings hidden"
+    origin = _origin(rows)
+    assert list(origin) == ["Code version", "Uncommitted edits", "Made", "Took [s]",
+                            "Python", *toy.LIBRARIES, "RunLab"]
+    assert origin["Code version"]["values"] == [first, second] and origin["Code version"]["differs"]
+    assert origin["Uncommitted edits"]["values"] == ["none", "yes"]
+    assert origin["RunLab"]["values"] == [version("runlab")] * 2
+    assert not origin["RunLab"]["differs"] and not origin["Python"]["differs"]
+    assert view.compare_count(rows, runs, piece["fields"]) == \
+        "1 setting · 2 numbers differ · the code differs"
+
+
+def test_when_a_run_was_made_and_how_long_it_took_never_make_its_code_differ(piece) -> None:
+    made = {"git_sha": "0c99bf1", "git_dirty": False, "versions": {"python": "3.13.1"}}
+    runs = [dict(_run("a", {"rms_y": 1.0}, {}),
+                 provenance=dict(made, date="2026-12-07T13:54:58+00:00", duration_s=0.05)),
+            dict(_run("b", {"rms_y": 1.0}, {}),
+                 provenance=dict(made, date="2026-12-08T09:01:02+00:00", duration_s=0.07))]
+    rows = view.compare_rows(runs, piece["fields"])
+    origin = _origin(rows)
+    assert origin["Made"]["values"] == ["2026-12-07 13:54", "2026-12-08 09:01"]
+    assert origin["Made"]["differs"] and origin["Took [s]"]["differs"]
+    assert not origin["Code version"]["differs"]
+    assert view.compare_count(rows, runs, piece["fields"]) == "2 numbers, none of them differs"
+    newer = [runs[0], dict(runs[1], provenance=dict(runs[1]["provenance"],
+                                                    versions={"python": "3.13.2"}))]
+    assert view.compare_count(view.compare_rows(newer, piece["fields"]), newer,
+                              piece["fields"]) == \
+        "2 numbers, none of them differs · the code differs", "a version differing is the code"
+
+
+def test_a_run_saved_under_the_old_name_shows_its_version_on_the_runlab_row(piece,
+                                                                            tmp_path) -> None:
+    """0.5.0 saved RunLab's version as ``benchlab`` and Python's not at all."""
+    folder = tmp_path / "results" / "wave"
+    folder.mkdir(parents=True)
+    shutil.copy(Path(__file__).parent / "runs" / "v0.5.0.json", folder / "old.json")
+    cli.main(["run", "wave", "--name", "new", "--out-dir", str(tmp_path / "results")])
+    runs = sorted(state.records(str(tmp_path), "results"),
+                  key=lambda r: r["provenance"]["date"])            # the old run first
+    origin = _origin(view.compare_rows(runs, piece["fields"]))
+    assert origin["RunLab"]["values"] == ["0.5.0", version("runlab")]
+    assert origin["Python"]["values"] == [view.text(None), platform.python_version()]
+    assert list(origin)[4:] == ["Python", *toy.LIBRARIES, "RunLab"], \
+        "Python first and RunLab last, though the run listed first saved no Python"
+
+
+@pytest.mark.parametrize("settings", view.SETTINGS)
+def test_where_a_run_came_from_is_shown_whatever_the_settings_switch_says(piece,
+                                                                          settings) -> None:
+    one = [dict(_run("a", {"rms_y": 1.0}, {}),
+                provenance={"git_sha": "0c99bf1", "git_dirty": True})]
+    origin = _origin(view.compare_rows(one, piece["fields"], settings=settings))
+    assert origin["Code version"]["values"] == ["0c99bf1"]
+    assert origin["Uncommitted edits"]["values"] == ["yes"]
+    assert origin["Made"]["values"] == ["—"], "a run that saved no date shows an em dash"
+    assert not any(r["differs"] for r in origin.values()), "one run differs from nothing"
 
 
 def test_a_chart_already_open_keeps_a_row_even_when_no_shown_run_draws_it() -> None:
