@@ -12,7 +12,8 @@ when the Lab stops, whatever still runs is stopped with it.
 
 Every word that becomes a run is checked against a declaration this module read (the registry,
 :func:`runlab.record.config.fields_of`); what the run makes of it is the runner's, refusals
-included, and a failed run says so in the last line it wrote. One rule is restated, and held to
+included, and a failed run says so in the last line it wrote, and, where it crashed, answers
+with its whole error, which the strip opens under that line (1.19). One rule is restated, and held to
 its source by a test: a typed value outside the bounds its setting declares, or one its setting
 cannot read, is refused before any run is queued (:func:`refusals`), in param's own
 comparisons; the piece's Config is still never built.
@@ -232,7 +233,8 @@ def delete(piece: str, records: Sequence[str] = (), folders: Sequence[str] = (),
 class Run:
     """One run: the piece, the record name and the setting pairs it was given, where it writes,
     and how far it got. ``saved`` is the record's path once done, ``error`` the last line it
-    wrote once failed. ``started`` and ``ended`` are read off a clock that never steps back
+    wrote once failed, ``whole_error`` the whole error it answered with (``""`` for a refusal,
+    which is one line). ``started`` and ``ended`` are read off a clock that never steps back
     (``time.monotonic``): only the time between them is shown."""
 
     id: int
@@ -246,6 +248,7 @@ class Run:
     ended: Optional[float] = None
     saved: str = ""
     error: str = ""
+    whole_error: str = ""
     process: Optional[subprocess.Popen] = field(default=None, repr=False)
     #: A saved run's path, for a run that re-flies it (from 1.12); ``""`` for a new run.
     refly: str = ""
@@ -432,7 +435,8 @@ class Queue:
         """Done when it answered with the record it saved -- it answers only once the record is
         whole on disk, so a run stopped too late to stop it reads Done, whatever its exit, and the
         strip never says Stopped beside a record on disk; else stopped, or failed: by a signal
-        said as such, else with the last line it wrote."""
+        said as such, else with the last line it wrote, and the whole error it answered with,
+        which the Lab's terminal prints once."""
         run.ended = time.monotonic()
         code = run.process.returncode
         try:
@@ -445,7 +449,10 @@ class Queue:
             run.state = FAILED
             run.error = (_ended_by(code) if code is not None and code < 0
                          else _last_line(err) or _ended_by(code))
-        if run.state != DONE:            # a run ended by a signal removes nothing itself
+            run.whole_error = answer.get("error", "").rstrip()
+            if run.whole_error:
+                print(f"lab: {run.name} ({run.piece}) failed:\n{run.whole_error}")
+        if run.state != DONE:           # a run ended by a signal removes nothing itself
             discard(os.path.join(run.root, run.out_dir, run.piece, f"{run.name}.json"))
 
 

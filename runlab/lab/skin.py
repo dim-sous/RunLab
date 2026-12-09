@@ -214,6 +214,8 @@ LIST = f"""
 .run.shown .name {{ color: {INK}; }}
 .when {{ font-family: {MONO}; font-size: 11.5px; color: {INK3}; white-space: nowrap;
          overflow: hidden; text-overflow: ellipsis; }}
+.value {{ font-family: {MONO}; font-size: 12px; color: {INK3}; white-space: nowrap;
+          margin-left: auto; }}
 .why {{ font-size: 12px; color: {SIGNAL}; margin-top: 1px; }}
 .note {{ font-size: 12px; color: {INK3}; margin-top: 1px; }}
 .remark {{ font-size: 12.5px; color: {INK2}; font-style: italic; margin-top: 1px;
@@ -230,6 +232,25 @@ LIST = f"""
 .act:hover {{ color: {INK}; border-color: {INK3}; }}
 .act.del:hover {{ color: {SIGNAL}; border-color: {SIGNAL}; }}
 .empty {{ font-size: 13px; color: {INK3}; padding: 10px 12px; }}
+"""
+
+#: The run filter's box and the names it suggests (``FilterBox``'s shadow root, 1.21): the list
+#: lies over what is under the box, the page does not move.
+SUGGEST = f"""
+.filter {{ position: relative; }}
+.filter .bk-input {{ width: 100%; box-sizing: border-box; }}
+.suggest {{ position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 10;
+            background: {PAPER}; border: 1px solid {LINE2}; border-radius: 6px; overflow: hidden;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, .08); font-family: {SANS}; }}
+.pick {{ display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px;
+         align-items: baseline; padding: 5px 10px; cursor: pointer;
+         border-bottom: 1px solid {LINE}; }}
+.pick:last-child {{ border-bottom: 0; }}
+.pick.on, .pick:hover {{ background: color-mix(in srgb, {ACCENT_SOFT} 60%, {PAPER}); }}
+.pick .name {{ grid-area: 1 / 1; font-family: {MONO}; font-size: 12.5px; color: {INK};
+               overflow-wrap: anywhere; }}
+.pick .group {{ grid-area: 1 / 2; font-size: 11.5px; color: {INK3}; white-space: nowrap; }}
+.pick .label {{ grid-area: 2 / 1 / 3 / 3; font-size: 12px; color: {INK2}; }}
 """
 
 #: The split (the ``Split`` component's shadow root).
@@ -262,6 +283,13 @@ STRIP_ROWS = f"""
         border-radius: 4px; padding: 2px 9px; cursor: pointer; }}
 .act:hover {{ color: {INK}; border-color: {INK3}; }}
 .err {{ grid-column: 1 / -1; color: {SIGNAL}; font-size: 12.5px; overflow-wrap: anywhere; }}
+.more {{ grid-column: 1 / -1; justify-self: start; font: 12px {SANS}; color: {INK2};
+         background: {PAPER}; border: 1px solid {LINE2}; border-radius: 4px; padding: 1px 8px;
+         cursor: pointer; }}
+.more:hover {{ color: {INK}; border-color: {INK3}; }}
+.whole {{ grid-column: 1 / -1; margin: 0; max-height: 140px; overflow: auto; white-space: pre;
+          font: 11.5px/1.4 {MONO}; color: {INK}; background: {GROUND}; border: 1px solid {LINE};
+          border-radius: 4px; padding: 6px 8px; }}
 """
 
 # -- what the layout boxes wear

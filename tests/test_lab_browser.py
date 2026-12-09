@@ -28,6 +28,7 @@ import contextlib
 import json
 import re
 import socket
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -42,6 +43,7 @@ from runlab import cli
 from runlab.lab import jobs
 from runlab.lab.app import serve
 from runlab.runner import planned
+import tests.toy as toy
 from tests.stand_ins import settled
 from tests.toy import lag, wave
 
@@ -157,6 +159,43 @@ def test_the_runs_in_progress_move_on_the_page_as_the_runs_do(tmp_path, toy_inst
         page.get_by_role("button", name="Stop long", exact=True).click()
         _shows(page, "1 stopped")
         assert run.state == "stopped" and not errors, errors
+
+
+#: Where a box is scrolled: ``[its top, the most it can scroll]``, both in pixels.
+_SCROLL = "el => [el.scrollTop, el.scrollHeight - el.clientHeight]"
+
+
+def test_a_failed_runs_whole_error_opens_under_its_line_at_its_end(tmp_path, toy_installed) -> None:
+    """1.19: Whole error opens the error under the red line, scrolled to its end, where the
+    piece's own line is; it stays open, still at its end, while the clocks redraw the strip; Hide
+    it shuts it. A refusal's red line is its whole error: no button."""
+    with _served(tmp_path) as (page, errors, root, out_dir):
+        _shows(page, "Nothing running")
+        for name, words in (("crashed", ["fail=crash", "noisy=true"]), ("refused", ["amplitude=-1"])):
+            jobs.QUEUE.submit("wave", planned(name, words), root=root, out_dir=out_dir)
+        _shows(page, "2 failed")
+        page.locator("button", has_text="Runs in progress").click()
+        crashed = page.locator(".job", has_text="crashed")
+        refused = page.locator(".job", has_text="refused")
+        playwright.expect(crashed.locator(".err")).to_have_text(
+            "RuntimeError: the wave was told to fail")
+        playwright.expect(refused.locator("button.more")).to_be_hidden()
+        box = crashed.locator("pre.whole")
+        playwright.expect(box).to_be_hidden()
+        crashed.get_by_role("button", name="Whole error", exact=True).click()
+        playwright.expect(box).to_be_visible()
+        assert re.search(r'File ".*wave\.py", line \d+, in run\n', box.inner_text())
+        assert "hello" not in box.inner_text(), "the error alone"
+        top, most = box.evaluate(_SCROLL)
+        assert most > 0 and top == most, "it scrolls, and opens at its end"
+        jobs.QUEUE.submit("wave", planned("long", ["delay=60"]), root=root, out_dir=out_dir)
+        _shows(page, "1 running")
+        page.wait_for_timeout(2500)                          # the clock redraws the strip
+        playwright.expect(box).to_be_visible()
+        assert box.evaluate(_SCROLL) == [most, most], "still open, still at its end"
+        crashed.get_by_role("button", name="Hide it", exact=True).click()
+        playwright.expect(box).to_be_hidden()
+        assert not errors, errors
 
 
 #: Every element under the page's shadow roots that carries a hover: a ``title``, or plotly's own
@@ -679,6 +718,106 @@ def test_a_matrix_and_a_date_are_typed_refused_run_compared_and_loaded_back(tmp_
         assert page.locator(scale).input_value() == "[[1.0, 0.0], [0.0, 0.5]]"
         assert page.locator(day).input_value() == "2026-02-03"
         assert not errors[switched:], errors[switched:]
+
+
+#: The run list's rows as the browser draws them: each run's name, then the value at its right.
+_ROWS = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('.run').forEach(r => out.push([r.querySelector('.name').textContent,
+      (r.querySelector('.value') || {}).textContent || ''])); };
+  walk(document);
+  return out;
+}"""
+
+
+#: The compare table's rows as the browser holds them: each row's class, then its cells' words as
+#: written (a group's heading is shown in capitals by its style).
+_CMP = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('table.cmp tbody tr').forEach(tr => out.push(
+      [tr.className, ...Array.from(tr.children, td => td.textContent.trim())])); };
+  walk(document);
+  return out;
+}"""
+
+
+def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) -> None:
+    """#68: ``amplitude >= 2`` typed lists ``second`` alone and the count says so; a name the
+    piece does not hold lists none and says the closest; Sort by RMS of y puts the larger
+    first, each row showing it, and the button turns the order."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        assert box.get_attribute("placeholder") == "Filter runs · or duty >= 0.5"
+        box.press_sequentially("amplitude >= 2")
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        box.fill("")
+        box.press_sequentially("ampl > 1")
+        page.get_by_text("No setting or number is named ampl (amplitude?)").wait_for()
+        assert page.evaluate(_ROWS) == []
+        box.fill("")
+        box.press("End")
+        _shows(page, "2 on disk")
+        menu = page.locator("select", has=page.locator("option", has_text="Newest first"))
+        assert menu.locator("optgroup").evaluate_all("gs => gs.map(g => g.label)")[0] == "Runs"
+        menu.locator("option", has_text="RMS of y").wait_for(state="attached")
+        rms_y = next(t for t in menu.locator("option").all_inner_texts() if "RMS of y" in t)
+        menu.select_option(label=rms_y)
+        page.get_by_role("button", name="Highest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["second", "1.396"], ["first", "0.6982"]]
+        page.get_by_role("button", name="Highest first").click()
+        page.get_by_role("button", name="Lowest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["first", "0.6982"], ["second", "1.396"]]
+        assert not errors, errors
+
+
+def test_the_filter_suggests_names_while_one_is_typed_and_none_after_an_operator(tmp_path) -> None:
+    """#72 driven: ``rms`` typed lists ``rms_y`` and ``rms_u``, each beside the words the page
+    shows it by; ↓ marks the second, ↑ the first again, and Enter puts its name in the box with a
+    space after it; typed on, ``>= 1`` lists the one
+    run that meets it, and after the operator no suggestion is offered."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        picks = page.locator(".suggest .pick")
+        box.press_sequentially("rms")
+        picks.first.wait_for()
+        assert [t.split("\n")[0] for t in picks.all_inner_texts()] == ["rms_y", "rms_u"]
+        assert "RMS of y" in picks.first.inner_text()
+        box.press("ArrowDown")
+        assert "on" in picks.nth(1).get_attribute("class")
+        box.press("ArrowUp")
+        box.press("Enter")
+        assert box.input_value() == "rms_y "
+        assert picks.count() == 0
+        box.press_sequentially(">= 1")
+        assert picks.count() == 0, "a value goes after the operator, not a name"
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        assert not errors, errors
+
+
+def test_where_each_run_came_from_shows_under_its_numbers_in_the_browser(tmp_path) -> None:
+    """#66: two runs of one commit ticked, the group of where each came from closes the compare
+    table while the settings are hidden; how long each took differs and is dressed as a
+    differing setting is, and the code does not differ."""
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=toy.ROOT, check=True,
+                          capture_output=True, text=True).stdout.strip()
+    with _served(tmp_path) as (page, errors, _root, _out_dir):
+        page.locator("button", has_text="All").first.click()
+        _shows(page, "2 shown", "Code version")
+        rows = page.evaluate(_CMP)
+        at = [r[1] for r in rows].index("Where it came from")
+        origin = {r[1]: r for r in rows[at + 1:]}
+        assert list(origin) == ["Code version", "Uncommitted edits", "Made", "Took [s]", "Python",
+                                *toy.LIBRARIES, "RunLab"]
+        assert origin["Code version"] == ["", "Code version", head, head]
+        assert origin["Took [s]"][0] == "differs"
+        assert not any("the code differs" in t for t in page.evaluate(_TEXT))
+        assert not errors, errors
 
 
 #: Load each face named (a CSS font, ``"500 16px 'IBM Plex Mono'"``) as the page would; the faces

@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
+import subprocess
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
+import tests.toy as toy
+from runlab import cli
 from runlab.cli import folder_of
 from runlab.lab import jobs, state, view
 from runlab.lab.form import Form, as_text, interval, term
@@ -372,9 +377,10 @@ def test_a_rail_row_is_the_runs_name_why_it_cannot_be_read_and_how_its_file_diff
             {"piece": "wave", "name": "d", "config": {}, "provenance": {},
              "stale": "is a 'lag' record in the wave folder", "notes": []}]
     assert view.run_rows(runs) == [
-        {"name": "a", "stale": "", "notes": [], "note": "louder, to hear the noise"},
-        {"name": "c", "stale": "", "notes": ["predates the field y"], "note": ""},
-        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": [], "note": ""}]
+        {"name": "a", "stale": "", "notes": [], "note": "louder, to hear the noise", "value": ""},
+        {"name": "c", "stale": "", "notes": ["predates the field y"], "note": "", "value": ""},
+        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": [], "note": "",
+         "value": ""}]
     assert view.when(runs[0]) == "2026-10-04 18:02 · 0ff4c32" and view.when(runs[1]) == ""
     assert view.text(None) == "—" and view.text(0.123456) == "0.1235" and view.text(True) == "true"
 
@@ -418,7 +424,8 @@ def test_the_compare_table_puts_the_numbers_first_and_the_settings_by_group(piec
     assert numbers[1]["values"] == ["3", "—"], "a number a run does not carry is an em dash"
 
     heads = [r["term"] for r in rows if r["kind"] == "head"]
-    assert heads == ["Outputs", "Timing"] + list(dict.fromkeys(f["group"] for f in piece["fields"]))
+    assert heads == ["Outputs", "Timing", "Where it came from"] + list(
+        dict.fromkeys(f["group"] for f in piece["fields"]))
     assert [r["kind"] for r in view.compare_rows(runs, piece["fields"])].count("setting") == 0, \
         "the numbers alone until the settings are asked for"
     old = [dict(r, number_specs=[{k: v for k, v in s.items() if k != "group"} for s in _SPECS])
@@ -472,6 +479,93 @@ def test_a_row_differs_on_the_saved_values_not_on_the_words_they_are_shown_by(pi
     assert view.compare_count(rows, runs, piece["fields"]) == "0 settings · 1 number differ"
 
 
+def _commit(code: Path, message: str) -> str:
+    """A commit of nothing in the scratch repository ``code``; its short id."""
+    subprocess.run(["git", "-C", str(code), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-q", "--allow-empty", "-m", message], check=True)
+    return subprocess.run(["git", "-C", str(code), "rev-parse", "--short", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _origin(rows: list[dict]) -> dict[str, dict]:
+    return {r["term"]: r for r in rows if r["kind"] == "origin"}
+
+
+def test_where_two_runs_came_from_says_their_code_differs(piece, monkeypatch, tmp_path) -> None:
+    """Two runs of the made-up project in a repository of their own: a commit between them, and
+    the second made with an edit not committed (#66)."""
+    code = tmp_path / "code"
+    subprocess.run(["git", "init", "-q", str(code)], check=True)
+    monkeypatch.setattr(toy, "ROOT", code)
+    out = str(tmp_path / "results")
+    first = _commit(code, "one")
+    cli.main(["run", "wave", "--name", "first", "--out-dir", out])
+    second = _commit(code, "two")
+    (code / "edit.py").write_text("")
+    cli.main(["run", "wave", "--set", "amplitude=2", "--name", "second", "--out-dir", out])
+    runs = sorted(state.records(str(tmp_path), "results"), key=lambda r: r["name"])
+
+    rows = view.compare_rows(runs, piece["fields"])
+    heads = [r["term"] for r in rows if r["kind"] == "head"]
+    assert heads[-1] == "Where it came from", "under the numbers, the settings hidden"
+    origin = _origin(rows)
+    assert list(origin) == ["Code version", "Uncommitted edits", "Made", "Took [s]",
+                            "Python", *toy.LIBRARIES, "RunLab"]
+    assert origin["Code version"]["values"] == [first, second] and origin["Code version"]["differs"]
+    assert origin["Uncommitted edits"]["values"] == ["none", "yes"]
+    assert origin["RunLab"]["values"] == [version("runlab")] * 2
+    assert not origin["RunLab"]["differs"] and not origin["Python"]["differs"]
+    assert view.compare_count(rows, runs, piece["fields"]) == \
+        "1 setting · 2 numbers differ · the code differs"
+
+
+def test_when_a_run_was_made_and_how_long_it_took_never_make_its_code_differ(piece) -> None:
+    made = {"git_sha": "0c99bf1", "git_dirty": False, "versions": {"python": "3.13.1"}}
+    runs = [dict(_run("a", {"rms_y": 1.0}, {}),
+                 provenance=dict(made, date="2026-12-07T13:54:58+00:00", duration_s=0.05)),
+            dict(_run("b", {"rms_y": 1.0}, {}),
+                 provenance=dict(made, date="2026-12-08T09:01:02+00:00", duration_s=0.07))]
+    rows = view.compare_rows(runs, piece["fields"])
+    origin = _origin(rows)
+    assert origin["Made"]["values"] == ["2026-12-07 13:54", "2026-12-08 09:01"]
+    assert origin["Made"]["differs"] and origin["Took [s]"]["differs"]
+    assert not origin["Code version"]["differs"]
+    assert view.compare_count(rows, runs, piece["fields"]) == "2 numbers, none of them differs"
+    newer = [runs[0], dict(runs[1], provenance=dict(runs[1]["provenance"],
+                                                    versions={"python": "3.13.2"}))]
+    assert view.compare_count(view.compare_rows(newer, piece["fields"]), newer,
+                              piece["fields"]) == \
+        "2 numbers, none of them differs · the code differs", "a version differing is the code"
+
+
+def test_a_run_saved_under_the_old_name_shows_its_version_on_the_runlab_row(piece,
+                                                                            tmp_path) -> None:
+    """0.5.0 saved RunLab's version as ``benchlab`` and Python's not at all."""
+    folder = tmp_path / "results" / "wave"
+    folder.mkdir(parents=True)
+    shutil.copy(Path(__file__).parent / "runs" / "v0.5.0.json", folder / "old.json")
+    cli.main(["run", "wave", "--name", "new", "--out-dir", str(tmp_path / "results")])
+    runs = sorted(state.records(str(tmp_path), "results"),
+                  key=lambda r: r["provenance"]["date"])            # the old run first
+    origin = _origin(view.compare_rows(runs, piece["fields"]))
+    assert origin["RunLab"]["values"] == ["0.5.0", version("runlab")]
+    assert origin["Python"]["values"] == [view.text(None), platform.python_version()]
+    assert list(origin)[4:] == ["Python", *toy.LIBRARIES, "RunLab"], \
+        "Python first and RunLab last, though the run listed first saved no Python"
+
+
+@pytest.mark.parametrize("settings", view.SETTINGS)
+def test_where_a_run_came_from_is_shown_whatever_the_settings_switch_says(piece,
+                                                                          settings) -> None:
+    one = [dict(_run("a", {"rms_y": 1.0}, {}),
+                provenance={"git_sha": "0c99bf1", "git_dirty": True})]
+    origin = _origin(view.compare_rows(one, piece["fields"], settings=settings))
+    assert origin["Code version"]["values"] == ["0c99bf1"]
+    assert origin["Uncommitted edits"]["values"] == ["yes"]
+    assert origin["Made"]["values"] == ["—"], "a run that saved no date shows an em dash"
+    assert not any(r["differs"] for r in origin.values()), "one run differs from nothing"
+
+
 def test_a_chart_already_open_keeps_a_row_even_when_no_shown_run_draws_it() -> None:
     rows = view.chart_rows([_run("a", {}, {}, panels=("u",))], ["u", "y"])
     assert [(r["name"], r["open"], r["sub"]) for r in rows] == [
@@ -488,8 +582,86 @@ def test_the_chart_list_is_in_the_groups_the_records_declare() -> None:
         "a file written before groups lists ungrouped"
 
 
-def test_the_run_filter_keeps_the_runs_holding_every_word_anywhere() -> None:
+def test_the_run_filter_keeps_the_runs_holding_every_word_anywhere(piece) -> None:
     runs = [_run(n, {}, {}) for n in ("sweep-amplitude-1", "sweep-amplitude-50", "default", "p100")]
-    assert [r["name"] for r in view.matching(runs, "amplitude 50")] == ["sweep-amplitude-50"]
-    assert [r["name"] for r in view.matching(runs, "  ")] == [r["name"] for r in runs]
-    assert view.matching(runs, "amplitude nope") == []
+
+    def names(query: str) -> list[str]:
+        listed, refused = view.listed(runs, query, piece["fields"])
+        assert refused == ""
+        return [r["name"] for r in listed]
+
+    assert names("amplitude 50") == ["sweep-amplitude-50"]
+    assert names("  ") == [r["name"] for r in runs]
+    assert names("amplitude nope") == []
+
+
+def _names(listed: tuple[list[dict], str]) -> list[str]:
+    runs, refused = listed
+    assert refused == "", refused
+    return [r["name"] for r in runs]
+
+
+def test_a_condition_in_the_filter_keeps_the_runs_whose_values_meet_it(piece, lag) -> None:
+    """#68: a setting by its variable name, a number by its name, mixed with name words."""
+    runs = [_run("sweep-a-1", {"rms_y": 0.7}, {"amplitude": 1.0, "shape": "sine", "noisy": False}),
+            _run("sweep-a-2", {"rms_y": 1.4}, {"amplitude": 2.0, "shape": "sine", "noisy": True}),
+            _run("square", {"rms_y": 2.0}, {"amplitude": 2.0, "shape": "square"}),
+            _run("old", {}, {})]
+    fields = piece["fields"]
+    assert _names(view.listed(runs, "amplitude >= 2", fields)) == ["sweep-a-2", "square"]
+    assert _names(view.listed(runs, "amplitude>=2 sweep", fields)) == ["sweep-a-2"], \
+        "with spaces or none, and with a name word"
+    assert _names(view.listed(runs, "rms_y < 1.5", fields)) == ["sweep-a-1", "sweep-a-2"]
+    assert _names(view.listed(runs, "shape = SINE", fields)) == ["sweep-a-1", "sweep-a-2"]
+    assert _names(view.listed(runs, "shape != sine", fields)) == ["square"], \
+        "a run that saved no such value does not meet the condition"
+    assert _names(view.listed(runs, "noisy = true", fields)) == ["sweep-a-2"]
+    assert _names(view.listed(runs, "amplitude = 2.0", fields)) == ["sweep-a-2", "square"], \
+        "a number equals a number however it is written"
+    parted = [_run("x", {}, {"wave.amplitude": 3.0}), _run("y", {}, {"wave.amplitude": 1.0})]
+    assert _names(view.listed(parted, "wave.amplitude > 2", lag["fields"])) == ["x"], \
+        "a part's setting by its dotted name, as --set takes it"
+
+
+def test_a_condition_the_filter_cannot_read_lists_no_run_and_says_why(piece) -> None:
+    runs = [_run("a", {"rms_y": 0.7}, {"amplitude": 1.0, "shape": "sine"})]
+    fields = piece["fields"]
+    assert view.listed(runs, "ampl >= 2", fields) == (
+        [], "No setting or number is named ampl (amplitude?)")
+    assert view.listed(runs, "zzz = 1", fields) == ([], "No setting or number is named zzz")
+    assert view.listed(runs, "shape < sine", fields) == ([], "shape < sine: < compares numbers")
+    assert view.filter_hint(fields) == "Filter runs · or duty >= 0.5", \
+        "the piece's first setting that is a number, at its default"
+    assert view.filter_hint([f for f in fields if f["type"] not in ("int", "float")]) == \
+        "Filter runs"
+
+
+def test_the_runs_sort_by_name_or_by_a_number_each_way_with_none_last() -> None:
+    runs = [dict(r, notes=[]) for r in (
+        _run("run-10", {"rms_y": 2.0}, {}), _run("run-2", {"rms_y": 1.0}, {}),
+        _run("run-1", {"rms_y": 2.0}, {}), _run("old", {}, {}, specs=[]))]
+    assert [r["name"] for r in view.ordered(runs, view.NEWEST)] == [r["name"] for r in runs]
+    assert [r["name"] for r in view.ordered(runs, view.BY_NAME)] == [
+        "old", "run-1", "run-2", "run-10"], "the numbers in names in order"
+    assert [r["name"] for r in view.ordered(runs, "rms_y")] == [
+        "run-10", "run-1", "run-2", "old"], "highest first, equal values newest first, none last"
+    assert [r["name"] for r in view.ordered(runs, "rms_y", highest=False)] == [
+        "run-2", "run-10", "run-1", "old"]
+    assert [row["value"] for row in view.run_rows(runs, "rms_y")] == ["2", "1", "2", "—"]
+    assert [row["value"] for row in view.run_rows(runs, view.BY_NAME)] == ["", "", "", ""]
+    menu = view.sort_options(runs, "names")
+    assert menu == {"Runs": {"Newest first": view.NEWEST, "Name": view.BY_NAME},
+                    "Outputs": {"RMS of y [V]": "rms_y"}, "Timing": {"Run time [s]": "run_time_s"}}
+
+
+def test_the_filter_suggests_each_setting_and_number_by_its_name_and_the_words_shown(piece) -> None:
+    """The names a condition is written with, beside the words the page shows them by: the
+    form's for a setting, the compare table's for a number, the settings first."""
+    runs = [_run("a", {"rms_y": 0.7}, {})]
+    names = view.filter_names(runs, piece["fields"], "names")
+    settings = [n for n in names if n["name"] in {f["name"] for f in piece["fields"]}]
+    assert names[:len(settings)] == settings == [
+        {"name": f["name"], "label": term(f), "group": f["group"]} for f in piece["fields"]]
+    assert names[len(settings):] == [
+        {"name": "rms_y", "label": "RMS of y [V]", "group": "Outputs"},
+        {"name": "run_time_s", "label": "Run time [s]", "group": "Timing"}]
