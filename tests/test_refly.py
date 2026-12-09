@@ -74,3 +74,19 @@ def test_the_page_queues_a_reflight_as_a_run_of_its_own(saved, monkeypatch) -> N
     jobs.start_process(run)
     assert seen[0][-3:] == ["runlab.runner", "--refly", str(saved)]
     queue.stop_all()
+
+
+def test_a_reflight_that_crashes_answers_with_its_whole_error(saved, toy_installed) -> None:
+    """1.19: a re-flight's crash comes whole to the page, as a run's does."""
+    from runlab.lab import jobs
+    from tests.stand_ins import settled
+
+    held = json.loads(saved.read_text())
+    held["config"]["fail"] = "crash"
+    saved.write_text(json.dumps(held))
+    queue = jobs.Queue()
+    run = queue.submit_refly("wave", "w", str(saved), root=str(saved.parent.parent))
+    settled(lambda: run.finished, lambda: run.state, timeout=60)
+    assert run.state == "failed" and run.error == "RuntimeError: the wave was told to fail"
+    assert run.whole_error.startswith("Traceback (most recent call last):")
+    assert run.whole_error.endswith("\n" + run.error)
