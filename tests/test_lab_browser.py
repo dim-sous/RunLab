@@ -665,6 +665,17 @@ def test_a_matrix_and_a_date_are_typed_refused_run_compared_and_loaded_back(tmp_
         assert not errors[switched:], errors[switched:]
 
 
+#: The run list's rows as the browser draws them: each run's name, then the value at its right.
+_ROWS = """() => {
+  const out = [];
+  const walk = root => { root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) walk(el.shadowRoot); });
+    root.querySelectorAll('.run').forEach(r => out.push([r.querySelector('.name').textContent,
+      (r.querySelector('.value') || {}).textContent || ''])); };
+  walk(document);
+  return out;
+}"""
+
+
 #: The compare table's rows as the browser holds them: each row's class, then its cells' words as
 #: written (a group's heading is shown in capitals by its style).
 _CMP = """() => {
@@ -675,6 +686,63 @@ _CMP = """() => {
   walk(document);
   return out;
 }"""
+
+
+def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) -> None:
+    """#68: ``amplitude >= 2`` typed lists ``second`` alone and the count says so; a name the
+    piece does not hold lists none and says the closest; Sort by RMS of y puts the larger
+    first, each row showing it, and the button turns the order."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        assert box.get_attribute("placeholder") == "Filter runs · or duty >= 0.5"
+        box.press_sequentially("amplitude >= 2")
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        box.fill("")
+        box.press_sequentially("ampl > 1")
+        page.get_by_text("No setting or number is named ampl (amplitude?)").wait_for()
+        assert page.evaluate(_ROWS) == []
+        box.fill("")
+        box.press("End")
+        _shows(page, "2 on disk")
+        menu = page.locator("select", has=page.locator("option", has_text="Newest first"))
+        assert menu.locator("optgroup").evaluate_all("gs => gs.map(g => g.label)")[0] == "Runs"
+        menu.locator("option", has_text="RMS of y").wait_for(state="attached")
+        rms_y = next(t for t in menu.locator("option").all_inner_texts() if "RMS of y" in t)
+        menu.select_option(label=rms_y)
+        page.get_by_role("button", name="Highest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["second", "1.396"], ["first", "0.6982"]]
+        page.get_by_role("button", name="Highest first").click()
+        page.get_by_role("button", name="Lowest first").wait_for()
+        page.wait_for_timeout(800)
+        assert page.evaluate(_ROWS) == [["first", "0.6982"], ["second", "1.396"]]
+        assert not errors, errors
+
+
+def test_the_filter_suggests_names_while_one_is_typed_and_none_after_an_operator(tmp_path) -> None:
+    """#72 driven: ``rms`` typed lists ``rms_y`` and ``rms_u``, each beside the words the page
+    shows it by; ↓ marks the second, ↑ the first again, and Enter puts its name in the box with a
+    space after it; typed on, ``>= 1`` lists the one
+    run that meets it, and after the operator no suggestion is offered."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        picks = page.locator(".suggest .pick")
+        box.press_sequentially("rms")
+        picks.first.wait_for()
+        assert [t.split("\n")[0] for t in picks.all_inner_texts()] == ["rms_y", "rms_u"]
+        assert "RMS of y" in picks.first.inner_text()
+        box.press("ArrowDown")
+        assert "on" in picks.nth(1).get_attribute("class")
+        box.press("ArrowUp")
+        box.press("Enter")
+        assert box.input_value() == "rms_y "
+        assert picks.count() == 0
+        box.press_sequentially(">= 1")
+        assert picks.count() == 0, "a value goes after the operator, not a name"
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        assert not errors, errors
 
 
 def test_where_each_run_came_from_shows_under_its_numbers_in_the_browser(tmp_path) -> None:
