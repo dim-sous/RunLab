@@ -535,3 +535,16 @@ def test_the_runs_sort_by_name_or_by_a_number_each_way_with_none_last() -> None:
     menu = view.sort_options(runs, "names")
     assert menu == {"Runs": {"Newest first": view.NEWEST, "Name": view.BY_NAME},
                     "Outputs": {"RMS of y [V]": "rms_y"}, "Timing": {"Run time [s]": "run_time_s"}}
+
+
+def test_the_filter_suggests_each_setting_and_number_by_its_name_and_the_words_shown(piece) -> None:
+    """The names a condition is written with, beside the words the page shows them by: the
+    form's for a setting, the compare table's for a number, the settings first."""
+    runs = [_run("a", {"rms_y": 0.7}, {})]
+    names = view.filter_names(runs, piece["fields"], "names")
+    settings = [n for n in names if n["name"] in {f["name"] for f in piece["fields"]}]
+    assert names[:len(settings)] == settings == [
+        {"name": f["name"], "label": term(f), "group": f["group"]} for f in piece["fields"]]
+    assert names[len(settings):] == [
+        {"name": "rms_y", "label": "RMS of y [V]", "group": "Outputs"},
+        {"name": "run_time_s", "label": "Run time [s]", "group": "Timing"}]

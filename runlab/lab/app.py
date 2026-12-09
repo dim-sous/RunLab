@@ -53,7 +53,7 @@ from runlab.runner import planned
 from . import frames, jobs, shaping, skin, state, view
 from .compare import CompareTable
 from .form import Form, as_text, interval, term
-from .runlist import RunList, SavedList
+from .runlist import FilterBox, RunList, SavedList
 from .strip import RunsInProgress
 from .words import say, say_n, word
 from .split import DEFAULT_PX, Split
@@ -651,7 +651,9 @@ class Lab:
 
         # -- the left pane: the runs, the shown ones compared
         self.runs_count = _html("", style=_DIM, stylesheets=[skin.BAR_FILL])
-        self.run_filter = _tool(pn.widgets.TextInput, placeholder=say("runs.filter"),
+        # the filter suggests the names its conditions are written with (1.21): the page shows
+        # labels alone, and `acceleration > 10` matched no name
+        self.run_filter = _tool(FilterBox, placeholder=say("runs.filter"),
                                 sizing_mode="stretch_width")
         self.run_filter.param.watch(lambda _e: self._draw_list(), "value_input")
         self.all_btn = _tool(pn.widgets.Button, label=say("runs.all"), width=_width(say("runs.all")))
@@ -876,7 +878,8 @@ class Lab:
 
     def _draw_sort(self) -> None:
         """The Sort by menu, offering the numbers the piece's runs save now, a number no longer
-        offered giving way to newest first; and the filter's hint, the piece's own."""
+        offered giving way to newest first; and the filter's hint and the names it suggests, the
+        piece's own."""
         groups = view.sort_options(self.runs(), _WORDS)
         if groups != self.sort_by.groups:
             offered = [v for group in groups.values() for v in group.values()]
@@ -885,6 +888,9 @@ class Lab:
         hint = view.filter_hint(self.form.fields)
         if self.run_filter.placeholder != hint:
             self.run_filter.placeholder = hint
+        names = view.filter_names(self.runs(), self.form.fields, _WORDS)
+        if self.run_filter.suggestions != names:
+            self.run_filter.suggestions = names
 
     def _turn_sort(self) -> None:
         self._highest = not self._highest

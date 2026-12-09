@@ -156,6 +156,18 @@ def sort_options(runs: list[dict[str, Any]], words: str) -> dict[str, dict[str, 
     return out
 
 
+def filter_names(runs: list[dict[str, Any]], fields: list[dict[str, Any]],
+                 words: str) -> list[dict[str, str]]:
+    """What the filter box suggests while a name is typed (1.21): each setting of ``fields`` and
+    each number the runs save, as ``name`` (what a condition is written with), ``label`` (the
+    words the page shows it by: the form's for a setting, the compare table's for a number) and
+    ``group`` (its group there); the settings first, as the form lists them."""
+    out = [{"name": f["name"], "label": term(f), "group": f["group"]} for f in fields]
+    for group, terms in list(sort_options(runs, words).items())[1:]:
+        out += [{"name": key, "label": label, "group": group} for label, key in terms.items()]
+    return out
+
+
 def filter_hint(fields: list[dict[str, Any]]) -> str:
     """The filter box's hint: its words, then a condition on the piece's first setting that is
     a number with a default, at it, written as ``--set`` takes it (1.21); its words alone for a

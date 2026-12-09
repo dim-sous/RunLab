@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 import param
 from panel.custom import JSComponent
 
-from .skin import LIST
+from .skin import LIST, SUGGEST
 
 #: The row's actions.
 _ROW = """
@@ -144,3 +144,79 @@ class SavedList(JSComponent):
         if isinstance(msg, dict) and isinstance(msg.get("delete"), str) and self.on_delete:
             self.on_delete(msg["delete"])
 
+
+
+class FilterBox(JSComponent):
+    """The run filter's box (1.21): ``value_input`` is what it holds, on every key, both ways;
+    ``placeholder`` its hint. While a name is typed -- the word at the caret, not after an
+    operator -- a list under it offers the ``suggestions`` (:func:`lab.view.filter_names`) whose
+    name or label holds that word, in any case, at most :attr:`SHOWN`; a click, or Enter or Tab
+    on the one ↓/↑ marks, puts the name in the word's place and a space after it. Escape shuts
+    the list."""
+
+    value_input = param.String(default="")
+    placeholder = param.String(default="")
+    suggestions = param.List(default=[], item_type=dict)
+
+    #: The most suggestions the list shows at once.
+    SHOWN = 8
+
+    _stylesheets = [SUGGEST]
+    _esm = """
+    export function render({ model }) {
+      const root = document.createElement('div'); root.className = 'filter';
+      const box = document.createElement('input'); box.type = 'text'; box.className = 'bk-input';
+      box.spellcheck = false; box.autocomplete = 'off';
+      const list = document.createElement('div'); list.className = 'suggest';
+      root.append(box, list);
+      let found = [], marked = 0;
+      // the word at the caret, where a name goes: not after an operator (a value goes there)
+      const word = () => {
+        const before = box.value.slice(0, box.selectionStart);
+        const m = before.match(/([\\w.]*)$/);
+        const ahead = before.slice(0, before.length - m[1].length).trimEnd();
+        return (m[1] && !/[<>=!]$/.test(ahead)) ? m[1] : '';
+      };
+      const shut = () => { found = []; list.replaceChildren(); list.style.display = 'none'; };
+      const draw = () => {
+        list.replaceChildren();
+        found.forEach((s, i) => {
+          const row = document.createElement('div'); row.className = 'pick' + (i === marked ? ' on' : '');
+          for (const [cls, text] of [['name', s.name], ['label', s.label], ['group', s.group]]) {
+            const e = document.createElement('span'); e.className = cls; e.textContent = text; row.append(e); }
+          row.addEventListener('mousedown', e => { e.preventDefault(); take(s.name); });
+          list.append(row);
+        });
+        list.style.display = found.length ? 'block' : 'none';
+      };
+      const look = () => {
+        const w = word().toLowerCase();
+        found = !w ? [] : model.suggestions.filter(s => s.name.toLowerCase().includes(w)
+          || s.label.toLowerCase().includes(w)).slice(0, """ + str(SHOWN) + """);
+        marked = 0; draw();
+      };
+      const take = name => {
+        const at = box.selectionStart, w = word();
+        box.value = box.value.slice(0, at - w.length) + name + ' ' + box.value.slice(at);
+        const caret = at - w.length + name.length + 1;
+        box.setSelectionRange(caret, caret); box.focus();
+        model.value_input = box.value; shut();
+      };
+      box.addEventListener('input', () => { model.value_input = box.value; look(); });
+      box.addEventListener('keydown', e => {
+        if (!found.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          marked = (marked + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; draw();
+        } else if (e.key === 'Enter' || e.key === 'Tab') { take(found[marked].name); }
+        else if (e.key === 'Escape') { shut(); }
+        else return;
+        e.preventDefault();
+      });
+      box.addEventListener('blur', shut);
+      const sync = () => { if (box.value !== model.value_input) box.value = model.value_input; };
+      const hint = () => { box.placeholder = model.placeholder; };
+      model.on('value_input', sync); model.on('placeholder', hint);
+      sync(); hint(); shut();
+      return root;
+    }
+    """

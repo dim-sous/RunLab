@@ -669,6 +669,31 @@ def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) ->
         assert not errors, errors
 
 
+def test_the_filter_suggests_names_while_one_is_typed_and_none_after_an_operator(tmp_path) -> None:
+    """#72 driven: ``rms`` typed lists ``rms_y`` and ``rms_u``, each beside the words the page
+    shows it by; ↓ marks the second, ↑ the first again, and Enter puts its name in the box with a
+    space after it; typed on, ``>= 1`` lists the one
+    run that meets it, and after the operator no suggestion is offered."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        picks = page.locator(".suggest .pick")
+        box.press_sequentially("rms")
+        picks.first.wait_for()
+        assert [t.split("\n")[0] for t in picks.all_inner_texts()] == ["rms_y", "rms_u"]
+        assert "RMS of y" in picks.first.inner_text()
+        box.press("ArrowDown")
+        assert "on" in picks.nth(1).get_attribute("class")
+        box.press("ArrowUp")
+        box.press("Enter")
+        assert box.input_value() == "rms_y "
+        assert picks.count() == 0
+        box.press_sequentially(">= 1")
+        assert picks.count() == 0, "a value goes after the operator, not a name"
+        _shows(page, "1 listed")
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        assert not errors, errors
+
+
 #: Load each face named (a CSS font, ``"500 16px 'IBM Plex Mono'"``) as the page would; the faces
 #: loaded, as ``"<family> <weight> <status>"``.
 _LOAD = """async named => {
