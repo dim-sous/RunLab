@@ -14,6 +14,11 @@ Two kinds of figure over ``pairs`` -- ``(run name, record)`` in the order the ru
   side by side in replicate order, or pooled into their mean or RMS there -- a mean with a bar
   of its runs' sample standard deviation from 1.24.
 
+A setting a run did not apply -- a setting it needs held a value outside its gate (``needs``) --
+is read from 1.25 as one value of its own, "does not apply", wherever a figure places, groups or
+words a value: it differs from every value the setting can hold, stands at a place of its own on
+a number card's bottom axis, and is worded so in its colours and in the lines of pooled groups.
+
 Every keyword is a way of shaping the drawing (a card's controls on the Lab's page, the
 developer's answers of 2026-11-17); what the figure cannot draw it refuses in words
 (:func:`pool_refusal`, :func:`render.log_refusal`), which a view shows where it greys a control.
@@ -29,6 +34,7 @@ as it was before a drawing could be asked for one (a release takes no chart from
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -38,7 +44,7 @@ from runlab.figure.render import (DASHES, MARK_SYMBOLS, Axes, Band, Line, Mark, 
                                   Ring, log_refusal)
 from runlab.figure.style import INK, INK_SECONDARY, NEUTRAL, series_color, shade
 from runlab.record import Series, capital
-from runlab.record.config import fields_of, flat, to_dict
+from runlab.record.config import fields_of, flat, gates_hold, to_dict
 
 __all__ = ["RUNS", "COLOUR_BY", "X", "INDEX_LABEL", "chart_of", "pool_refusal", "sweep_of",
            "distinct", "telling", "series_of", "mean_band_of"]
@@ -192,8 +198,9 @@ def _replicate_refusal(pairs: Pairs) -> str:
                 f"that differ in their {', '.join(fields[n]['label'] for n in reps)} alone pool")
 
     def drawn(rec: Any) -> list[set]:
-        return [set(range(_value(rec, n), _value(rec, n) + _value(rec, d))) if d
-                else {repr(_value(rec, n))} for n, d in reps.items()]
+        # the draws as saved: a seed and its count are numbers to count with
+        return [set(range(_saved(rec, n), _saved(rec, n) + _saved(rec, d))) if d
+                else {repr(_saved(rec, n))} for n, d in reps.items()]
 
     for i, (a, ra) in enumerate(pairs):
         for b, rb in pairs[i + 1:]:
@@ -629,14 +636,42 @@ def _fields(pairs: Pairs) -> dict[str, dict[str, Any]]:
     return {f["name"]: f for f in fields_of(type(pairs[0][1].config))}
 
 
-def _value(record: Any, name: str) -> Any:
+class _DoesNotApply:
+    """The value of a setting the run did not apply: a setting it needs (``needs``) held a value
+    outside its gate, so the run ignored it, whatever it saved (from 1.25). One value of its own:
+    it differs from every value the setting can hold, and is worded so."""
+
+    def __repr__(self) -> str:
+        return "does not apply"
+
+
+#: What :func:`_value` gives for a setting the run did not apply (:class:`_DoesNotApply`).
+DOES_NOT_APPLY = _DoesNotApply()
+
+
+@functools.cache
+def _needs(cls: type) -> dict[str, dict[str, Any]]:
+    """Each setting of ``cls`` that needs others, and their gates (``needs``)."""
+    return {f["name"]: f["needs"] for f in fields_of(cls) if f["needs"]}
+
+
+def _saved(record: Any, name: str) -> Any:
     """A setting as its record saved it: a list of rows as its dicts, which compare by what they
     hold (a row object carries an instance name of its own, so two equal lists never matched)."""
     return flat(type(record.config), to_dict(record.config))[name]
 
 
+def _value(record: Any, name: str) -> Any:
+    """A setting as the run applied it: as saved (:func:`_saved`), or :data:`DOES_NOT_APPLY`
+    where a setting it needs held a value outside its gate (from 1.25)."""
+    cls = type(record.config)
+    held = flat(cls, to_dict(record.config))
+    return held[name] if gates_hold(_needs(cls).get(name), held) else DOES_NOT_APPLY
+
+
 def distinct(pairs: Pairs, *, but: Sequence[str] = ()) -> list[str]:
-    """The settings whose saved values differ across the runs, in declared order, but ``but``."""
+    """The settings whose values differ across the runs, in declared order, but ``but``: a
+    setting one run did not apply and another did differs (:func:`_value`, from 1.25)."""
     out = []
     for name in _fields(pairs):
         if name not in but and len({repr(_value(rec, name)) for _, rec in pairs}) > 1:
@@ -652,6 +687,8 @@ def telling(pairs: Pairs, vs: str) -> list[str]:
 
 
 def _words(f: dict[str, Any], value: Any) -> str:
+    if value is DOES_NOT_APPLY:
+        return f"{f['label']}: {value!r}"
     text = f"{value:.4g}" if isinstance(value, float) else str(value)
     return f"{f['label']} = {text}" + (f" {f['unit']}" if f["unit"] else "")
 
@@ -689,10 +726,18 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
                   if n.reference_of == number and all(n.name in rec.numbers for _, rec in pairs)]
 
     values = [_value(rec, vs) for _, rec in pairs]
-    numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)
+    def is_number(v: Any) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    numeric = all(is_number(v) for v in values)
     # keyed by repr: a list setting (Q, R) is placed by name, as a choice is, and a list cannot
     # key a dict (TypeError, code review 2026-11-11)
     names = list(dict.fromkeys(repr(v) for v in values))
+    if DOES_NOT_APPLY in values:
+        # a run that did not apply the setting stands at a place of its own, after the values,
+        # and those, all numbers, in their order (from 1.25)
+        held = {repr(v): v for v in values if v is not DOES_NOT_APPLY}
+        names = sorted(held, key=held.get) if all(is_number(v) for v in held.values()) else list(held)
+        names.append(repr(DOES_NOT_APPLY))
     where = ({repr(v): float(v) for v in values} if numeric
              else {repr(v): float(names.index(repr(v))) for v in values})
     xs_all = np.array([where[repr(v)] for v in values])
