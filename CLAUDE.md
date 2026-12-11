@@ -13,10 +13,31 @@ repository `dim-sous/project-notes`, folder `runlab/`. No note is written here.
 
 **Only advisory rules live here**, the ones no test can catch. A checked rule lives in the test
 that checks it. Each rule points at what holds it: an incident in the notes' `failures.md`, a
-sibling's incident (DeePC `[D…]`, BESS `[B…]`, RCWS `[A…]`), or a test. A new session starts
-from the notes' `now.md`: rewrite it, add the branch's line to `log.md`, and commit both there
-with each branch here. A session that has only this repository asks the developer for the notes
-before it plans anything.
+sibling's incident (DeePC `[D…]`, BESS `[B…]`, RCWS `[A…]`), or a test.
+
+## Where things go: one home each
+
+| Kind | Its one home |
+|---|---|
+| Where the work stands; what waits for the developer; what is left | dim-sous/project-notes (private), `runlab/status.md` |
+| Finished work | the pull requests, `git log --first-parent` and the tags |
+| Events with no pull request | dim-sous/project-notes, `runlab/log.md`, one line each |
+| How to talk to the developer | dim-sous/project-notes, `how-we-work.md` |
+| How to work here | this file; a checked rule in its test; the branch's routine in the notes' skill `runlab-branch` |
+| What RunLab is, how a project uses it | `README.md` |
+| Decisions and why | dim-sous/project-notes, `runlab/design.md` |
+| What went wrong | dim-sous/project-notes, `runlab/failures.md` (`[L…]`) |
+| Plans | dim-sous/project-notes, `runlab/branches/`, kept after the merge |
+| Points left for the developer's review | dim-sous/project-notes, `runlab/for-review.md` |
+| One-off looks and measurements | dim-sous/project-notes, `runlab/studies/` |
+| RunLab explained | dim-sous/project-notes, `runlab/explained.html`, made when asked |
+| Claude's memory | facts about the machines only |
+
+Changing this table is a decision, entered in the notes' `design.md`. Every session reads
+`status.md` first (the `notes` plugin shows it; a cloud session attaches dim-sous/project-notes),
+or says at the start that it cannot reach it; a session that has only this repository asks the
+developer for the notes before it plans anything. A branch ends with `runlab-branch`'s record
+step.
 
 ## Commands
 
@@ -37,9 +58,7 @@ before it plans anything.
 - What the page shows is the developer's, decided only after driving it. How it is built is
   Claude's, said with its reason; push back when an answer costs more than it looks, and write
   the cost beside the decision (the notes' `design.md` §3, decision 5).
-- No git write without the developer's word, in that turn, each time. Ask before ANY multi-agent
-  fan-out, every time (RCWS `[A12]`). Every question to the developer goes through
-  AskUserQuestion, with its context inside the question.
+- No git write without the developer's word, in that turn, each time.
 - A refactor proves itself by NOT changing the numbers: a project's runs and stills before and
   after it differ only where two runs of the unchanged code already differ from each other
   (provenance, wall-clock times) (BESS `[B4]`).
@@ -84,6 +103,6 @@ before it plans anything.
   `[D2, D3]`)
 - **Figures describe, they never conclude:** no title, axis labels that name the quantity, a
   legend only when there is more than one label, a bound named by the quantity it bounds (DeePC
-  `[D7]`). The checklist is DeePC's skill `figure-conventions` (its `.claude/skills/`); it holds
-  for `runlab/figure/` and `runlab/lab/`, and DeePC's `tests/test_figure.py` checks part of it.
+  `[D7]`). The checklist is the `notes` plugin's skill `notes:figure-conventions`; it holds for
+  `runlab/figure/` and `runlab/lab/`, and DeePC's `tests/test_figure.py` checks part of it.
 - The repository is public: no papers, no private data, no credentials.
