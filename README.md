@@ -22,8 +22,8 @@ A project installs RunLab the way it installs numpy. It uses only what
 - **Charts.** What a record declares is drawn two ways: as a PNG still with a JSON sidecar, and
   as a live chart in the Lab. Several runs can be overlaid, given a row each, or pooled by their
   mean or RMS, one line for each group of runs that differ in their seed alone, and a summary
-  number can be drawn against a setting. A piece can also supply a plotly figure it draws
-  itself.
+  number can be drawn against a setting, a mean of several runs with a bar of their sample
+  standard deviation. A piece can also supply a plotly figure it draws itself.
 - **A command line.** `run`, `draw` and `settings`, under the project's own command name. It
   makes the same run files as the Lab.
 - **The Lab.** One local page: tick, filter and compare the runs, see their charts as cards, and

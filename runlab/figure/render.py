@@ -78,6 +78,11 @@ class Line:
     #: The stack it is a share in (from 1.5): lines of one stack are drawn as areas, each on
     #: top of those before it; ``""`` for a line of its own.
     stack: str = ""
+    #: Each point's bar (from 1.24): it reaches this far either side of the point, the spread
+    #: of the runs pooled there; NaN at a point with none; ``()`` for a line with no bars.
+    err: tuple[float, ...] = ()
+    #: How many runs each point pools (from 1.24); ``()`` for a line whose points are runs.
+    counts: tuple[int, ...] = ()
 
     def drawn_x(self) -> np.ndarray:
         x = np.asarray(self.x, dtype=float)
@@ -235,6 +240,13 @@ def render(panel: Panel, out_dir: Path, prov, *, facts: dict[str, Any] | None = 
                       **({"marker": "o", "ms": 3.5} if len(line.x) < SHORT else {})})
             ax.plot(line.drawn_x(), np.asarray(line.y, float), color=line.color,
                     linewidth=LINE_WIDTH, label=broken(line.label), **style)
+            bar = np.isfinite(np.asarray(line.err, float)) if line.err else None
+            if bar is not None and bar.any():
+                # each pooled point's spread (from 1.24), in its line's colour, out of the
+                # legend, capless as on the live chart
+                ax.errorbar(line.drawn_x()[bar], np.asarray(line.y, float)[bar],
+                            yerr=np.asarray(line.err, float)[bar], fmt="none",
+                            ecolor=line.color, elinewidth=REF_WIDTH, capsize=0)
         for ring in spec.rings:
             ax.plot(*circle(ring.radius), color=ring.color, linewidth=REF_WIDTH,
                     linestyle=_MPL_DASH[ring.dash], label=broken(ring.label))
@@ -323,15 +335,28 @@ def table_of(panel: Panel) -> Table:
         ys = [np.asarray(c.y if isinstance(c, Line) else c[2], float) for _, c in columns]
         rows = tuple((float(xs[0][i]), *(float(y[i]) for y in ys)) for i in range(len(xs[0])))
         return Table((panel.x_label, *(w for w, _ in columns)), rows, tuple(beside))
+    # points that pool runs carry how many, and a mean its runs' spread (from 1.24); words left
+    # empty where a point has none, and no spread column where no point has one (runs pooled by
+    # their RMS)
+    pooled = any(isinstance(c, Line) and c.counts for _, c in columns)
+    spread = any(isinstance(c, Line) and c.err for _, c in columns)
     long: list[tuple[Any, ...]] = []
     for words, c in columns:
         x = c.x if isinstance(c, Line) else c[1]
         y = c.y if isinstance(c, Line) else c[2]
-        names = c.texts if isinstance(c, Line) and c.texts else ("",) * len(np.ravel(x))
-        long += [(words, name, float(a), float(b))
-                 for name, a, b in zip(names, np.ravel(x), np.ravel(y))]
+        n = len(np.ravel(x))
+        names = c.texts if isinstance(c, Line) and c.texts else ("",) * n
+        more: list[tuple[Any, ...]] = [()] * n
+        if pooled:
+            err = c.err if isinstance(c, Line) and c.err else (float("nan"),) * n
+            counts = c.counts if isinstance(c, Line) and c.counts else ("",) * n
+            more = [(*(("" if not np.isfinite(e) else float(e),) if spread else ()), k)
+                    for e, k in zip(err, counts)]
+        long += [(words, name, float(a), float(b), *rest)
+                 for name, a, b, rest in zip(names, np.ravel(x), np.ravel(y), more)]
     ticks = dict(panel.x_ticks or ())
     if ticks:
-        long = [(w, n, ticks.get(a, a), b) for w, n, a, b in long]
-    return Table(("trace", "point", panel.x_label, panel.quantity or panel.axes[0].y_label),
+        long = [(w, n, ticks.get(a, a), b, *rest) for w, n, a, b, *rest in long]
+    return Table(("trace", "point", panel.x_label, panel.quantity or panel.axes[0].y_label,
+                  *(("standard deviation",) if spread else ()), *(("runs",) if pooled else ())),
                  tuple(long), tuple(beside))
