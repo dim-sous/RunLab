@@ -474,7 +474,8 @@ def test_runs_that_differ_in_their_seed_alone_pool_on_a_card_into_one_line(tmp_p
     fig = _figure(lab, "y")
     names = [t["name"] for t in fig["data"] if t.get("showlegend") is not False]
     assert names == ["95% interval of the mean, N = 2", "Mean of 2 runs · y"]
-    assert _greyed(lab, "y")["Run | Quantity"] == "The pooled runs are one line per quantity"
+    assert _greyed(lab, "y")["Run | Quantity"] == \
+        "Pooled: a colour per group of runs, a dash per quantity; one group, a colour per quantity"
 
 
 # --- a card's controls: the axes, the runs, the drawing, the view ------------------------------
@@ -624,16 +625,18 @@ def test_a_number_card_carries_the_same_row_and_colours_by_the_settings_picked(t
     lab.all_btn.clicks += 1
     lab.compare_table._handle_msg({"number": "rms_u"})
     card = _card_of(lab, number="rms_u")
+    # the duty applies to a square wave alone, so it tells the runs apart too (from 1.25)
+    colours = ["Duty", "A"] if card.x == "shape" else ["Shape", "Duty"]
     assert _row(lab, "rms_u") == [["X", f"[{'Shape' if card.x == 'shape' else 'A'}]", "Log x", "Log y"],
-                                  ["Colour by", "A" if card.x == "shape" else "Shape", "Runs",
-                                   "All | Mean | RMS"],
+                                  ["Colour by", *colours, "Runs", "All | Mean | RMS"],
                                   ["Dots", "Lines"], ["Chart", "Table"]]
     _list(lab, "rms_u").value = "amplitude"
     assert _control(lab, "rms_u", "Dots").value and _control(lab, "rms_u", "Shape").value
     names = lambda: [t["name"] for t in _lines(lab, "rms_u")]
-    assert names() == ["Shape = sine", "Shape = square"] or names() == ["Shape = square",
-                                                                        "Shape = sine"]
+    assert sorted(names()) == ["Shape = sine, Duty: does not apply", "Shape = square, Duty = 0.5"]
     _control(lab, "rms_u", "Shape").value = False
+    assert sorted(names()) == ["Duty = 0.5", "Duty: does not apply"]
+    _control(lab, "rms_u", "Duty").value = False
     assert names() == ["RMS of u"] and card.by == (), "none picked: one colour over every run"
     assert "Log x" not in _greyed(lab, "rms_u"), "amplitudes 1 and 2"
     _control(lab, "rms_u", "Log x").value = True

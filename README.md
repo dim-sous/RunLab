@@ -21,8 +21,9 @@ A project installs RunLab the way it installs numpy. It uses only what
   changed, still loads.
 - **Charts.** What a record declares is drawn two ways: as a PNG still with a JSON sidecar, and
   as a live chart in the Lab. Several runs can be overlaid, given a row each, or pooled by their
-  mean or RMS, and a summary number can be drawn against a setting. A piece can also supply a
-  plotly figure it draws itself.
+  mean or RMS, one line for each group of runs that differ in their seed alone, and a summary
+  number can be drawn against a setting, a mean of several runs with a bar of their sample
+  standard deviation. A piece can also supply a plotly figure it draws itself.
 - **A command line.** `run`, `draw` and `settings`, under the project's own command name. It
   makes the same run files as the Lab.
 - **The Lab.** One local page: tick, filter and compare the runs, see their charts as cards, and
@@ -258,7 +259,7 @@ setting's `metadata` carries `group` (required) and any of:
 | `group` | the heading the form puts the setting under |
 | `unit` | the unit the setting is typed in |
 | `lines` | each choice's own line of description, `{choice: words}` |
-| `needs` | when the setting applies: `{other: {"in": [values]}}`; a value set while it does not apply is refused |
+| `needs` | when the setting applies: `{other: {"in": [values]}}`; a value set while it does not apply is refused. A run's figures read a setting it did not apply as "does not apply", a value of its own (from 1.25) |
 | `replicate` | `True` on a setting that only re-draws the noise (a seed) |
 | `draws` | on a replicate, the setting that counts the draws a run makes from it |
 | `record_of` | on a path setting, the piece whose saved run it names, or a name in `provides`: then a run of any piece that provides it |
@@ -283,7 +284,7 @@ against one axis. Beyond its traces it may declare:
 | `refs`, `bands` | reference lines `(label, value)` and bands `(label, lo, hi)`; either may name the trace it belongs to as a last element, and wears that trace's colour |
 | `quantity`, `x_quantity` | the `Quantity` along each axis, which then writes the axis label ("word [unit]") and the title; a trace's label may be a quantity too. The page words a quantity by its symbol, by its name where it has none; a still the command line draws, by its name |
 | `pooled` | the statistics its traces may be pooled by across runs, `("mean", "rms")` |
-| `averaged`, `mean_band` | how many independent draws each trace is a mean of, and `mean_band(n) -> (label, lo, hi)`, the band of a mean of `n` draws (or several, each naming its trace). Runs that differ only in their seed, pooled by their mean, are weighted by their draws and drawn inside the band of all of them |
+| `averaged`, `mean_band` | how many independent draws each trace is a mean of, and `mean_band(n) -> (label, lo, hi)`, the band of a mean of `n` draws (or several, each naming its trace). Runs pooled by their mean are pooled group by group, a group being the runs that differ in their seed alone (from 1.23): each group's runs weighted by their draws and drawn inside the band of all of them; where a chart declares no band of a mean, a group of runs of equal draws is drawn inside ±1 sample standard deviation of its runs |
 | `x_log`, `y_log` | a logarithmic axis |
 | `points` | each sample a dot, for samples that are events |
 | `split` | a row per run, for a chart of one run |

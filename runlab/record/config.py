@@ -77,7 +77,8 @@ from typing import Any, Mapping, Sequence
 import param
 
 __all__ = ["Settings", "fields_of", "gated", "composed", "with_overrides", "to_dict", "saved",
-           "from_dict", "coerce_value", "parse_override", "other_kind", "parameter_at", "flat"]
+           "from_dict", "coerce_value", "parse_override", "other_kind", "parameter_at", "flat",
+           "gates_hold"]
 
 #: The six kinds read and written here; a setting of any other is read and written by param.
 _SIX = (param.Integer, param.Number, param.Boolean, param.String, param.Selector, param.List)
@@ -160,6 +161,13 @@ def _gate_holds(gate: Mapping[str, Any], value: Any) -> bool:
     if set(gate) != {"in"}:
         raise ValueError(f"a gate is {{'in': [named values]}}, got {gate!r}")
     return value in gate["in"]
+
+
+def gates_hold(needs: Mapping[str, Mapping[str, Any]] | None, held: Mapping[str, Any]) -> bool:
+    """Whether a setting whose ``needs`` (:func:`fields_of`) these are applies to a run whose
+    settings are ``held`` (:func:`flat`): every setting it needs holds a value inside its gate,
+    as :func:`gated` reads them (from 1.25)."""
+    return all(_gate_holds(gate, held[other]) for other, gate in (needs or {}).items())
 
 
 def composed(cfg: Settings) -> None:
