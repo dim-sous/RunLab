@@ -158,6 +158,18 @@ def figure_of(panel: Panel, legend: bool = True) -> dict[str, Any]:
                 # stands for, read there on a card that draws no legend (RCWS)
                 trace["text"] = list(line.texts)
                 trace["hovertemplate"] = "%{text}: %{y:.6g}"
+            if line.err:
+                # each pooled point's spread (from 1.24): its bar, and after its value the spread
+                # and how many runs. Capless: plotly 3.1.0 reads a point with none (null) as a
+                # bar of length +null = 0, which its 4 px caps drew as an 8 px dash through the
+                # dot (headless Chromium, 2026-12-11)
+                trace["error_y"] = {"type": "data", "array": _values(line.err), "visible": True,
+                                    "color": line.color, "thickness": REF_WIDTH, "width": 0}
+                if line.texts:
+                    trace["customdata"] = [
+                        "" if not np.isfinite(e) else f" ± {e:.6g} (standard deviation of {k} runs)"
+                        for e, k in zip(line.err, line.counts)]
+                    trace["hovertemplate"] = "%{text}: %{y:.6g}%{customdata}"
             data.append(trace)
     if stacked:
         layout["annotations"].append({
