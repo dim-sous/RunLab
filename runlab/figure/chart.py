@@ -33,9 +33,11 @@ as it was before a drawing could be asked for one (a release takes no chart from
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
 import functools
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -64,9 +66,40 @@ _SPREAD_NUMBER, _SPREAD_NAME = 0.012, 0.08
 Pairs = Sequence[tuple[str, Any]]
 
 
+#: Within one drawing (:func:`panels_held`), each record held with its panels asked for, by name.
+_HELD: contextvars.ContextVar[dict[int, tuple[Any, dict[str, Series | None]]] | None] = \
+    contextvars.ContextVar("runlab_panels_held", default=None)
+
+
+@contextlib.contextmanager
+def panels_held() -> Iterator[None]:
+    """Within it, each record's panel is built once a name (from 1.26): a record's ``series()``
+    builds every panel it declares, and the page's card over N runs asked each run for its panel
+    some 11 N times a draw. Held for the drawing alone, the records with it: a panel may hold its
+    record (a band's function), which a cache that outlived the drawing kept for ever."""
+    if _HELD.get() is not None:
+        yield
+        return
+    token = _HELD.set({})
+    try:
+        yield
+    finally:
+        _HELD.reset(token)
+
+
 def series_of(record: Any, name: str) -> Series | None:
-    """The record's declared panel ``name``, or ``None`` when it declares none by that name."""
-    return next((s for s in record.series() if s.name == name), None)
+    """The record's declared panel ``name``, or ``None`` when it declares none by that name;
+    within :func:`panels_held`, built once a record and name."""
+    held = _HELD.get()
+    if held is None:
+        return next((s for s in record.series() if s.name == name), None)
+    entry = held.get(id(record))
+    if entry is None or entry[0] is not record:
+        entry = held[id(record)] = (record, {})
+    panels = entry[1]
+    if name not in panels:
+        panels[name] = next((s for s in record.series() if s.name == name), None)
+    return panels[name]
 
 
 def _one_piece(pairs: Pairs) -> None:
