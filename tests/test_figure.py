@@ -16,7 +16,7 @@ import pytest
 import runlab.figure.render as render_module
 from runlab import Figure, Series, cli
 from runlab.figure import draw, draw_sweep
-from runlab.figure.chart import INDEX_LABEL, chart_of, sweep_of
+from runlab.figure.chart import INDEX_LABEL, chart_of, distinct, series_of, sweep_of
 from runlab.figure.own import TEMPLATE, library_dir, own_figure, own_page
 from runlab.figure.render import (DASHES, LEGEND_LINE, SHORT, Axes, Line, Panel, broken,
                                   has_legend, log_refusal, render, table_of)
@@ -418,6 +418,154 @@ def test_a_sweep_over_positive_values_takes_a_log_axis_with_its_runs_side_by_sid
     named = [(shape, wave.run(wave.Config(shape=shape))) for shape in ("sine", "square")]
     with pytest.raises(ValueError, match="its bottom axis holds names"):
         sweep_of(named, "rms_u", vs="shape", x_log=True)
+
+
+def _seeded(amplitudes=(1.0, 2.0), noises=(0.25, 0.5), seeds=(1, 2, 3)) -> list:
+    """Wave runs of every amplitude, noise and seed given."""
+    return [(f"A{a}-n{n}-s{s}", wave.run(wave.Config(amplitude=a, noise=n, seed=s)))
+            for a in amplitudes for n in noises for s in seeds]
+
+
+def test_a_mean_on_the_number_card_carries_a_bar_of_its_runs_sample_standard_deviation() -> None:
+    """1.24: with Mean, a colour's runs at one value pool into their mean, with a bar of their
+    sample standard deviation, n - 1, which its hover and the table give with n."""
+    pairs = _seeded()
+    panel = sweep_of(pairs, "rms_y", vs="amplitude", runs="mean")
+    lines = panel.axes[0].lines
+    assert [ln.label for ln in lines] == ["σ = 0.25", "σ = 0.5"]
+    for line, noise in zip(lines, (0.25, 0.5)):
+        assert list(line.x) == [1.0, 2.0] and line.counts == (3, 3)
+        for x, y, err in zip(line.x, line.y, line.err):
+            ys = np.array([rec.numbers["rms_y"] for _, rec in pairs
+                           if (rec.config.amplitude, rec.config.noise) == (x, noise)])
+            assert (y, err) == (ys.mean(), ys.std(ddof=1)), (noise, x)
+    traces = [t for t in figure_of(panel)["data"] if "error_y" in t]
+    assert [t["error_y"]["array"] for t in traces] == [list(ln.err) for ln in lines]
+    assert traces[0]["customdata"][0] == \
+        f" ± {lines[0].err[0]:.6g} (standard deviation of 3 runs)"
+    assert traces[0]["hovertemplate"] == "%{text}: %{y:.6g}%{customdata}"
+    assert traces[0]["text"][0] == "Mean of A1.0-n0.25-s1, A1.0-n0.25-s2, A1.0-n0.25-s3"
+    table = table_of(panel)
+    assert table.header == ("trace", "point", "A", "RMS of y [-]", "standard deviation", "runs")
+    assert [row[4:] for row in table.rows] == [(e, 3) for ln in lines for e in ln.err]
+
+
+def test_the_saved_picture_of_a_mean_draws_the_same_bars(tmp_path, monkeypatch) -> None:
+    import matplotlib.axes
+    drawn, real = [], matplotlib.axes.Axes.errorbar
+
+    def errorbar(self, x, y, *args, yerr=None, **kwargs):
+        drawn.append((list(x), list(y), list(yerr), kwargs["ecolor"]))
+        return real(self, x, y, *args, yerr=yerr, **kwargs)
+    monkeypatch.setattr(matplotlib.axes.Axes, "errorbar", errorbar)
+    pairs = _seeded(noises=(0.5,))
+    draw_sweep(pairs, tmp_path, "rms_y", vs="amplitude", runs="mean")
+    [line] = sweep_of(pairs, "rms_y", vs="amplitude", runs="mean").axes[0].lines
+    assert drawn == [(list(line.x), list(line.y), list(line.err), line.color)]
+    drawn.clear()
+    draw_sweep(pairs, tmp_path / "each", "rms_y", vs="amplitude")
+    assert drawn == [], "each run its own point: no bar"
+
+
+def test_no_bar_where_a_point_is_one_run_or_the_runs_are_pooled_by_their_rms() -> None:
+    pairs = _seeded(noises=(0.5,))
+    each = sweep_of(pairs, "rms_y", vs="amplitude")
+    assert (each.axes[0].lines[0].err, each.axes[0].lines[0].counts) == ((), ())
+    assert not any("error_y" in t for t in figure_of(each)["data"])
+    assert table_of(each).header == ("trace", "point", "A", "RMS of y [-]")
+    rms = sweep_of(pairs, "rms_y", vs="amplitude", runs="rms")
+    assert (rms.axes[0].lines[0].err, rms.axes[0].lines[0].counts) == ((), (3, 3))
+    assert not any("error_y" in t for t in figure_of(rms)["data"])
+    assert table_of(rms).header == ("trace", "point", "A", "RMS of y [-]", "runs"), "no spread computed"
+    assert [row[4:] for row in table_of(rms).rows] == [(3,), (3,)]
+    # a third amplitude flown on one seed alone: its point is that run, with no bar
+    lone = pairs + _seeded(amplitudes=(3.0,), noises=(0.5,), seeds=(1,))
+    panel = sweep_of(lone, "rms_y", vs="amplitude", runs="mean")
+    [line] = panel.axes[0].lines
+    assert line.counts == (3, 3, 1) and np.isnan(line.err[2]) and line.texts[2] == "A3.0-n0.5-s1"
+    [trace] = figure_of(panel)["data"]
+    assert trace["error_y"]["array"][2] is None and trace["customdata"][2] == ""
+    assert trace["error_y"]["width"] == 0, "a point with no bar is drawn as a bar of no length"
+    assert table_of(panel).rows[2][4:] == ("", 1)
+    # every point one run: drawn as before 1.24
+    singles = sweep_of(_seeded(noises=(0.5,), seeds=(1,)), "rms_y", vs="amplitude", runs="mean")
+    assert (singles.axes[0].lines[0].err, singles.axes[0].lines[0].counts) == ((), ())
+    assert table_of(singles).header == ("trace", "point", "A", "RMS of y [-]")
+
+
+def _shapes(seeds=(1, 2)) -> list:
+    """Wave runs of a sine and of a square wave at duties 0.5 and 0.25, each over ``seeds``."""
+    kinds = (("sine", {}), ("sq50", {"shape": "square"}), ("sq25", {"shape": "square", "duty": 0.25}))
+    return [(f"{name}-s{s}", wave.run(wave.Config(noise=0.5, seed=s, **kw)))
+            for name, kw in kinds for s in seeds]
+
+
+def test_a_setting_a_run_did_not_apply_is_a_value_of_its_own_in_every_figure() -> None:
+    """1.25: the wave's duty applies to a square wave alone (``needs``); a sine wave's run, which
+    saved the duty at its default, reads "does not apply" -- a value of its own on the number
+    card's axis, in its colours, and in the words of pooled groups."""
+    pairs = _shapes()
+    assert {rec.config.duty for name, rec in pairs if name.startswith("sine")} == {0.5}, \
+        "saved at its default, as a square wave's of duty 0.5"
+    assert distinct(pairs[:4]) == ["shape", "duty", "seed"], \
+        "applied by one run and not by another, it differs"
+    assert distinct(pairs[:2]) == ["seed"], "applied by neither, it does not"
+    panel = sweep_of(pairs, "rms_y", vs="duty", runs="mean")
+    assert panel.x_ticks == ((0.0, "0.25"), (1.0, "0.5"), (2.0, "does not apply")), \
+        "the numbers in their order, then a place of its own"
+    sine, square = panel.axes[0].lines
+    assert (sine.label, list(sine.x), square.label, list(square.x)) == \
+        ("Shape = sine", [2.0], "Shape = square", [0.0, 1.0])
+    colours = sweep_of(pairs, "rms_y", vs="shape")
+    assert [ln.label for ln in colours.axes[0].lines] == \
+        ["Duty: does not apply", "Duty = 0.5", "Duty = 0.25"]
+    pooled = chart_of(pairs, "y", runs="mean").axes[0]
+    assert [ln.label for ln in pooled.lines] == [
+        "Shape = sine, Duty: does not apply — Mean of 2 runs · y",
+        "Shape = square, Duty = 0.5 — Mean of 2 runs · y",
+        "Shape = square, Duty = 0.25 — Mean of 2 runs · y"]
+
+
+def test_a_choice_a_run_did_not_apply_stands_after_the_choices_in_their_order(monkeypatch) -> None:
+    """Names keep the order the runs show them in; the runs that did not apply the setting stand
+    after them. The wave declares no choice behind a gate: here its shape needs an amplitude of
+    1."""
+    import runlab.figure.chart as chart_module
+    monkeypatch.setattr(chart_module, "_needs", lambda cls: {"shape": {"amplitude": {"in": [1.0]}}})
+    pairs = [(f"{shape}-A{a}", wave.run(wave.Config(shape=shape, amplitude=a)))
+             for a, shape in ((2.0, "sine"), (1.0, "square"), (1.0, "sine"))]
+    panel = sweep_of(pairs, "rms_u", vs="shape", by=())
+    assert panel.x_ticks == ((0.0, "square"), (1.0, "sine"), (2.0, "does not apply"))
+    [line] = panel.axes[0].lines
+    assert (list(line.x), line.texts) == ([0.0, 1.0, 2.0], ("square-A1.0", "sine-A1.0", "sine-A2.0"))
+
+
+def test_within_one_drawing_a_runs_chart_is_built_once_a_name(monkeypatch) -> None:
+    """1.26: a record's ``series()`` builds every chart it declares, and the page's card over N
+    runs asked each run for its chart some 11 N times a draw; within one drawing, once a chart
+    and run, and nothing held after it."""
+    import gc
+    import weakref
+    from runlab.figure.chart import panels_held
+    built = []
+    kind = type(wave.run(wave.Config()))
+    real = kind.series
+    monkeypatch.setattr(kind, "series", lambda self: built.append(self.config.seed) or real(self))
+    pairs = [(f"s{s}", wave.run(wave.Config(noise=0.5, seed=s))) for s in (1, 2, 3)]
+    chart_of(pairs, "y", runs="mean")
+    assert len(built) > 6, "outside one, asked again at each step"
+    built.clear()
+    with panels_held():
+        for _ in range(3):
+            chart_of(pairs, "y", runs="mean")
+        with panels_held():
+            assert series_of(pairs[0][1], "u") is series_of(pairs[0][1], "u")
+        assert series_of(pairs[0][1], "no such chart") is None
+    assert sorted(built) == [1, 1, 1, 2, 3], "once a run for y, once for u, once for none"
+    gone = weakref.ref(pairs[0][1])
+    del pairs
+    gc.collect()
+    assert gone() is None, "nothing held after the drawing"
 
 
 def test_the_table_is_exactly_what_the_chart_draws(lags) -> None:

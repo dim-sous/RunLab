@@ -77,15 +77,16 @@ def _shows(page, *words: str, timeout: float = 45.0) -> list[str]:
 
 @contextlib.contextmanager
 def _served(tmp_path, query: str = "", *, width: int = 1440, second: tuple[str, ...] = (),
-            lag: bool = False, fit: bool = False):
+            lag: bool = False, fit: bool = False,
+            more: tuple[tuple[str, tuple[str, ...]], ...] = ()):
     """The Lab served over two toy runs, ``first`` and ``second`` (the defaults, but for the
     settings ``second`` names for it) -- and, with ``lag``, a run ``one`` of the lag on ``first``;
-    with ``fit``, a run ``a`` of the fit -- and a browser page ``width`` wide on it (``query`` its address's, e.g. ``?shown=first``):
+    with ``fit``, a run ``a`` of the fit; ``more`` wave runs, each its name and its settings -- and a browser page ``width`` wide on it (``query`` its address's, e.g. ``?shown=first``):
     ``(page, errors, root, out_dir)``, the errors those the page raises, those it logs to its
     console, and each request it makes beyond this computer, which is refused: the page needs no
     internet."""
     root, out_dir = str(tmp_path), "results"
-    for name, sets in (("first", ()), ("second", second)):
+    for name, sets in (("first", ()), ("second", second), *more):
         cli.main(["run", "wave", "--name", name, "--out-dir", str(tmp_path / out_dir),
                   *(w for item in sets for w in ("--set", item))])
     if lag:
@@ -440,6 +441,70 @@ def test_driving_every_kind_of_card_raises_nothing_in_the_browser(tmp_path) -> N
         page.locator("button", has_text="Differing").click()
         page.wait_for_timeout(900)
         assert any("vs A" in t for t in page.evaluate(_TEXT)), "the number card is on the page"
+        assert not errors, errors
+
+
+def test_mean_pools_runs_of_two_amplitudes_into_a_line_per_group_in_the_browser(tmp_path) -> None:
+    """1.23: two amplitudes by two seeds ticked, Mean on y draws a line per amplitude, each the
+    mean of its two runs inside its own band, with no browser error."""
+    more = (("first-s1", ("seed=1",)), ("second-s1", ("amplitude=2", "seed=1")))
+    with _served(tmp_path, "?shown=first,first-s1,second,second-s1&open=y",
+                 second=("amplitude=2",), more=more) as (page, errors, _root, _out_dir):
+        _shows(page, "4 on disk")
+        page.get_by_role("button", name="Mean", exact=True).click()
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            names = [t["name"] for plot in page.evaluate(_PLOTS) for t in plot["traces"]]
+            if "A = 1 — Mean of 2 runs · y" in names:
+                break
+            page.wait_for_timeout(300)
+        assert [n for n in names if "Mean of" in n] == ["A = 1 — Mean of 2 runs · y",
+                                                         "A = 2 — Mean of 2 runs · y"], names
+        # a band is drawn as its two edges, each a trace of its name
+        assert sorted({n for n in names if "95% interval" in n}) == [
+            "A = 1 — 95% interval of the mean, N = 2", "A = 2 — 95% interval of the mean, N = 2"]
+        assert not errors, errors
+
+
+#: On every chart, each trace's bars as sent, and each bar's drawn box, [width, height] in px.
+_BARS = """() => {
+  const out = [];
+  const walk = root => root.querySelectorAll('*').forEach(el => {
+    if (el.classList && el.classList.contains('js-plotly-plot') && el.data)
+      out.push({sent: el.data.map(t => t.error_y ? t.error_y.array : null),
+                drawn: [...el.querySelectorAll('path.yerror')].map(p => {
+                  const r = p.getBBox(); return [Math.round(r.width), Math.round(r.height)]; })});
+    if (el.shadowRoot) walk(el.shadowRoot);
+  });
+  walk(document);
+  return out;
+}"""
+
+
+def test_mean_on_the_number_card_draws_a_bar_on_each_pooled_point_in_the_browser(tmp_path) -> None:
+    """1.24: two amplitudes by two seeds and a third amplitude on one seed, Mean on the number
+    card: a bar on each of the two pooled points and none on the lone run's."""
+    noisy = ("noise=0.5",)
+    more = (("a-s1", ("seed=1", *noisy)), ("a-s2", ("seed=2", *noisy)),
+            ("b-s1", ("amplitude=2", "seed=1", *noisy)), ("b-s2", ("amplitude=2", "seed=2", *noisy)),
+            ("c-s1", ("amplitude=3", "seed=1", *noisy)))
+    with _served(tmp_path, "?shown=a-s1,a-s2,b-s1,b-s2,c-s1",
+                 more=more) as (page, errors, _root, _out_dir):
+        _shows(page, "7 on disk")
+        page.locator("td", has_text="RMS of y").first.click()      # a number card
+        _shows(page, "vs A")
+        page.get_by_role("button", name="Mean", exact=True).click()
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            bars = [b for b in page.evaluate(_BARS) if any(b["sent"])]
+            if bars:
+                break
+            page.wait_for_timeout(300)
+        [chart] = bars
+        [sent] = [a for a in chart["sent"] if a]
+        assert len(sent) == 3 and sent[0] > 0 and sent[1] > 0 and sent[2] is None, sent
+        assert len(chart["drawn"]) == 3 and all(h > 0 for _, h in chart["drawn"][:2]), chart
+        assert chart["drawn"][2] == [0, 0], "the lone run's point: nothing drawn"
         assert not errors, errors
 
 

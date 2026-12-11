@@ -42,8 +42,9 @@ _ALLOWED = {# the declared project: its pieces, and its command and title -- wor
             # rule, 2026-10-27), and the record layer's own statement of how a file departs
             # from what its piece reads, which the list words; a saved number's words, by name or
             # by symbol, made from its parts (0.23)
-            # and the name the page opens a run's messages by, beside its charts (1.3)
-            "runlab.record": {"read_header", "FILES_KEY", "COMPONENT_KEY", "PANELS_KEY", "NUMBER_SPECS_KEY",
+            # and the name the page opens a run's messages by, beside its charts (1.3); a run
+            # file read once, all it holds and its header (1.26)
+            "runlab.record": {"read_file", "FILES_KEY", "COMPONENT_KEY", "PANELS_KEY", "NUMBER_SPECS_KEY",
                                 "MESSAGES",
                                 "PANEL_GROUPS_KEY", "HEADER_KEYS", "capital", "differences",
                                 "number_words"},
@@ -67,9 +68,10 @@ _ALLOWED = {# the declared project: its pieces, and its command and title -- wor
             # the figure layer's, so a chart sits on its card's paper
             # and whether a run declares a chart at all, so a card names the run it leaves out;
             # the sample index's words, an option of a card's bottom axis; the settings that
-            # tell the runs apart, a number card's colours
+            # tell the runs apart, a number card's colours; each run's chart built once for all
+            # the cards of one drawing (1.26)
             "runlab.figure.chart": {"chart_of", "sweep_of", "pool_refusal", "distinct",
-                                    "series_of", "INDEX_LABEL", "telling"},
+                                    "series_of", "INDEX_LABEL", "telling", "panels_held"},
             # why a card's chart cannot take a logarithmic axis, and the numbers on it as the
             # table a card shows in its place: both read off the panel the figure layer built
             "runlab.figure.render": {"log_refusal", "table_of"},
@@ -257,6 +259,20 @@ def test_the_page_wears_the_projects_title_and_lists_its_pieces(two_runs) -> Non
     assert ">Toy Lab</b>" in header.objects[0].object
     assert lab.piece_select.options == {"Wave": "wave", "Lag": "lag", "Fit": "fit"}
     assert [r["name"] for r in state.records(root, out_dir)] == ["second", "first"]
+
+
+def test_the_list_reads_each_run_file_once(two_runs, monkeypatch) -> None:
+    """1.26: the list read each run file twice, once for its header and once for the rest
+    (0.21 s and 0.25 s for a 14 MB run of the other project on RunLab, 2026-12-11)."""
+    import json as json_module
+    import runlab.record as record_module
+    root, out_dir = two_runs
+    read, real = [], json_module.load
+    monkeypatch.setattr(record_module.json, "load", lambda fh, **kw: read.append(fh.name) or real(fh, **kw))
+    state._CACHE.clear()
+    rows = state.records(root, out_dir)
+    assert sorted(read) == sorted(r["path"] for r in rows) and len(rows) == 2, read
+    assert rows[0]["numbers"] and rows[0]["config"], "all it shows, from the one reading"
 
 
 def test_the_labs_own_command_line_says_what_the_lab_does() -> None:

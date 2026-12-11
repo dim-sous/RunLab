@@ -6,10 +6,18 @@ Two kinds of figure over ``pairs`` -- ``(run name, record)`` in the order the ru
   one pair of axes (``runs="one"``: the colour carries the run or the quantity, the other told
   apart by a shade of that hue and a dash, and a trace or band every run holds identically is
   drawn once and said to be); a row each (``"rows"``, on one time axis); or the runs pooled
-  into one trace per quantity (``"mean"``, ``"rms"``) where the panel declares that statistic;
+  into one trace per quantity (``"mean"``, ``"rms"``) where the panel declares that statistic
+  -- from 1.23 group by group, a group being the runs that differ in their seed alone, each
+  group a colour of its own and each quantity a dash;
 * :func:`sweep_of`, one summary number against a setting: every run a point, coloured by the
   settings that tell the runs apart but a replicate (the seed), runs of one colour at one value
-  side by side in replicate order, or pooled into their mean or RMS there.
+  side by side in replicate order, or pooled into their mean or RMS there -- a mean with a bar
+  of its runs' sample standard deviation from 1.24.
+
+A setting a run did not apply -- a setting it needs held a value outside its gate (``needs``) --
+is read from 1.25 as one value of its own, "does not apply", wherever a figure places, groups or
+words a value: it differs from every value the setting can hold, stands at a place of its own on
+a number card's bottom axis, and is worded so in its colours and in the lines of pooled groups.
 
 Every keyword is a way of shaping the drawing (a card's controls on the Lab's page, the
 developer's answers of 2026-11-17); what the figure cannot draw it refuses in words
@@ -25,8 +33,11 @@ as it was before a drawing could be asked for one (a release takes no chart from
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
-from collections.abc import Callable, Sequence
+import functools
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -35,7 +46,7 @@ from runlab.figure.render import (DASHES, MARK_SYMBOLS, Axes, Band, Line, Mark, 
                                   Ring, log_refusal)
 from runlab.figure.style import INK, INK_SECONDARY, NEUTRAL, series_color, shade
 from runlab.record import Series, capital
-from runlab.record.config import fields_of, flat, to_dict
+from runlab.record.config import fields_of, flat, gates_hold, to_dict
 
 __all__ = ["RUNS", "COLOUR_BY", "X", "INDEX_LABEL", "chart_of", "pool_refusal", "sweep_of",
            "distinct", "telling", "series_of", "mean_band_of"]
@@ -55,9 +66,40 @@ _SPREAD_NUMBER, _SPREAD_NAME = 0.012, 0.08
 Pairs = Sequence[tuple[str, Any]]
 
 
+#: Within one drawing (:func:`panels_held`), each record held with its panels asked for, by name.
+_HELD: contextvars.ContextVar[dict[int, tuple[Any, dict[str, Series | None]]] | None] = \
+    contextvars.ContextVar("runlab_panels_held", default=None)
+
+
+@contextlib.contextmanager
+def panels_held() -> Iterator[None]:
+    """Within it, each record's panel is built once a name (from 1.26): a record's ``series()``
+    builds every panel it declares, and the page's card over N runs asked each run for its panel
+    some 11 N times a draw. Held for the drawing alone, the records with it: a panel may hold its
+    record (a band's function), which a cache that outlived the drawing kept for ever."""
+    if _HELD.get() is not None:
+        yield
+        return
+    token = _HELD.set({})
+    try:
+        yield
+    finally:
+        _HELD.reset(token)
+
+
 def series_of(record: Any, name: str) -> Series | None:
-    """The record's declared panel ``name``, or ``None`` when it declares none by that name."""
-    return next((s for s in record.series() if s.name == name), None)
+    """The record's declared panel ``name``, or ``None`` when it declares none by that name;
+    within :func:`panels_held`, built once a record and name."""
+    held = _HELD.get()
+    if held is None:
+        return next((s for s in record.series() if s.name == name), None)
+    entry = held.get(id(record))
+    if entry is None or entry[0] is not record:
+        entry = held[id(record)] = (record, {})
+    panels = entry[1]
+    if name not in panels:
+        panels[name] = next((s for s in record.series() if s.name == name), None)
+    return panels[name]
 
 
 def _one_piece(pairs: Pairs) -> None:
@@ -87,7 +129,10 @@ def _choice(value: Any, allowed: Sequence[Any], what: str) -> None:
 
 def pool_refusal(pairs: Pairs, name: str, how: str) -> str:
     """Why the runs cannot be pooled by ``how`` (``"mean"`` or ``"rms"``) on panel ``name``,
-    ``""`` when they can."""
+    ``""`` when they can. The runs pool group by group (:func:`_groups`, from 1.23): the runs of
+    each group must be replicates of one run (:func:`_replicate_refusal`) on one time grid,
+    giving one band for a mean of all their draws, and some group must hold two runs; groups on
+    different grids are drawn side by side."""
     _choice(how, ("mean", "rms"), "a statistic")
     held = _held(pairs, name)
     first = held[0][1]
@@ -96,20 +141,54 @@ def pool_refusal(pairs: Pairs, name: str, how: str) -> str:
                 else "the chart declares no statistic")
     if len(held) < 2:
         return "one run shown"
-    x0 = np.asarray(first.x, float)
-    if any(np.asarray(s.x, float).shape != x0.shape or not np.array_equal(np.asarray(s.x, float), x0)
-           for _, s in held):
-        return "the runs are on different time grids"
+    by_run, records = dict(held), dict(pairs)
+    groups = [runs for _, runs in _groups(pairs)]
+    for runs in groups:
+        xs = [np.asarray(by_run[run].x, float) for run in runs]
+        if any(x.shape != xs[0].shape or not np.array_equal(x, xs[0]) for x in xs[1:]):
+            return "the runs are on different time grids"
     if any([label for label, _ in s.traces] != [label for label, _ in first.traces] for _, s in held):
         return "the runs draw different traces"
-    why = _replicate_refusal([(run, rec) for run, rec in pairs if series_of(rec, name)])
-    if why or how != "mean":
-        return why
-    n = sum(int(s.averaged) for _, s in held)
-    band = mean_band_of(first, n)
-    if any(not _same_band(mean_band_of(s, n), band) for _, s in held[1:]):
-        return f"the runs' charts give different bands for a mean of {n} draws"
+    if all(len(runs) < 2 for runs in groups):
+        # no group of two: what tells the runs apart beyond their seed, in the words of old
+        return _replicate_refusal(list(pairs))
+    for runs in groups:
+        why = _replicate_refusal([(run, records[run]) for run in runs]) if len(runs) > 1 else ""
+        if why:
+            return why
+    if how != "mean":
+        return ""
+    for runs in groups:
+        n = sum(int(by_run[run].averaged) for run in runs)
+        band = mean_band_of(by_run[runs[0]], n)
+        if any(not _same_band(mean_band_of(by_run[run], n), band) for run in runs[1:]):
+            return f"the runs' charts give different bands for a mean of {n} draws"
     return ""
+
+
+def _free(fields: dict[str, dict[str, Any]]) -> set[str]:
+    """The settings runs of one group may differ in: the replicates (a seed) and the settings
+    counting the draws each makes from one (``draws``)."""
+    reps = {n: f["draws"] for n, f in fields.items() if f["replicate"]}
+    return set(reps) | {d for d in reps.values() if d}
+
+
+def _groups(pairs: Pairs) -> list[tuple[str, list[str]]]:
+    """The runs of ``pairs`` in groups (from 1.23), in the order they are shown: each group the
+    runs whose saved settings are all equal but their replicates and draw counts (:func:`_free`),
+    with the words that tell it from the other groups -- the settings that differ between them,
+    worded as a sweep's colours are (:func:`_words`) -- ``""`` when there is one group."""
+    fields = _fields(pairs)
+    free = _free(fields)
+    apart = [n for n in distinct(pairs) if n not in free]
+    groups: dict[tuple, list[str]] = {}
+    first: dict[tuple, Any] = {}
+    for run, rec in pairs:
+        key = tuple(repr(_value(rec, n)) for n in apart)
+        groups.setdefault(key, []).append(run)
+        first.setdefault(key, rec)
+    return [(", ".join(_words(fields[n], _value(first[key], n)) for n in apart), runs)
+            for key, runs in groups.items()]
 
 
 def mean_band_of(s: Series, n: int) -> tuple[tuple, ...]:
@@ -145,15 +224,16 @@ def _replicate_refusal(pairs: Pairs) -> str:
     reps = {n: f["draws"] for n, f in fields.items() if f["replicate"]}
     if not reps:
         return "the runs declare no seed, so nothing says their draws are independent"
-    free = set(reps) | {d for d in reps.values() if d}
+    free = _free(fields)
     other = [n for n in distinct(pairs) if n not in free]
     if other:
         return (f"the runs differ in {', '.join(fields[n]['label'] for n in other)}: only runs "
                 f"that differ in their {', '.join(fields[n]['label'] for n in reps)} alone pool")
 
     def drawn(rec: Any) -> list[set]:
-        return [set(range(_value(rec, n), _value(rec, n) + _value(rec, d))) if d
-                else {repr(_value(rec, n))} for n, d in reps.items()]
+        # the draws as saved: a seed and its count are numbers to count with
+        return [set(range(_saved(rec, n), _saved(rec, n) + _saved(rec, d))) if d
+                else {repr(_saved(rec, n))} for n, d in reps.items()]
 
     for i, (a, ra) in enumerate(pairs):
         for b, rb in pairs[i + 1:]:
@@ -373,28 +453,17 @@ def _drawn(pairs: Pairs, name: str, held: list[tuple[str, Series]], runs: str, c
         why = pool_refusal(pairs, name, runs)
         if why:
             raise ValueError(f"panel {name!r} cannot be pooled by {_POOL_WORDS[runs]}: {why}")
-        xs = _x(first, x)
-        # each run weighs as many draws as its traces are a mean of, so the mean of the runs
-        # is the mean of all their draws (BESS's ``chart_of``)
-        w = np.array([int(s.averaged) for _, s in held], dtype=float)
-        lines = []
-        for j, (label, _) in enumerate(first.traces):
-            ys = np.array([np.asarray(s.traces[j][1], float) for _, s in held])
-            y = (w @ ys) / w.sum() if runs == "mean" else np.sqrt((w @ ys ** 2) / w.sum())
-            lines.append(Line(f"{capital(_POOL_WORDS[runs])} of {len(held)} runs · {label}", xs, y,
-                              _hue(first, j), points=dots,
-                              stack="pooled" if first.stacked else ""))
-        said = mean_band_of(first, int(w.sum())) if runs == "mean" else ()
-        # a band of a mean wears its trace's colour only where it names the trace (from 1.8); one
-        # naming none is about the panel, in the neutral, as before
-        bands = tuple(Band(label, xs, lo, hi,
-                           _hue(first, _band_owner(first, label, of)) if of else NEUTRAL)
-                      for label, lo, hi, *of in said)
+        by_run = dict(held)
+        groups = [(words, [(run, by_run[run]) for run in members])
+                  for words, members in _groups(pairs)]
+        pooled = [_pooled(group, runs, None if len(groups) == 1 else g, x, dots)
+                  for g, (_, group) in enumerate(groups)]
+        lines, bands = _across_groups(groups, pooled, runs, len(held))
         refs = tuple(Ref(label, float(v), _ref_colour(first, of, lambda j: _hue(first, j)),
                          _ref_dash(r))
                      for r, (label, v, *of) in enumerate(first.refs))
         panel = Panel(name, x_label,
-                      (Axes(first.y_label, tuple(lines), bands, refs, _rings(first)),),
+                      (Axes(first.y_label, lines, bands, refs, _rings(first)),),
                       first.doc)
     elif len(held) == 1:
         panel = Panel(name, x_label,
@@ -473,6 +542,102 @@ def _drawn(pairs: Pairs, name: str, held: list[tuple[str, Series]], runs: str, c
     return panel
 
 
+def _pooled(group: list[tuple[str, Series]], how: str, g: int | None, x: str,
+            dots: bool) -> tuple[list[Line], list[Band]]:
+    """One group's runs pooled by ``how``: a line per quantity, and with a mean the band the
+    chart gives for a mean of all their draws; where it gives none (from 1.23), the runs' spread
+    about their mean at each tick, ±1 sample standard deviation (``n - 1``), drawn for a group
+    of two runs or more that are each a mean of as many draws. ``g`` is the group's place among
+    several, its colour, each quantity a dash; ``None`` for the one group, each quantity in its
+    own colour as before 1.23."""
+    first = group[0][1]
+    xs = _x(first, x)
+    # each run weighs as many draws as its traces are a mean of, so the mean of the runs
+    # is the mean of all their draws (BESS's ``chart_of``)
+    w = np.array([int(s.averaged) for _, s in group], dtype=float)
+
+    def hue(j: int) -> str:
+        if g is None:
+            return _hue(first, j)
+        return shade(first.colours[j], g) if first.colours else shade(series_color(g), j)
+
+    stack = ("pooled" if g is None else f"pooled {g}") if first.stacked else ""
+    lines, bands, values = [], [], []
+    for j, (label, _) in enumerate(first.traces):
+        ys = np.array([np.asarray(s.traces[j][1], float) for _, s in group])
+        y = (w @ ys) / w.sum() if how == "mean" else np.sqrt((w @ ys ** 2) / w.sum())
+        lines.append(Line(f"{capital(_POOL_WORDS[how])} of {len(group)} runs · {label}", xs, y,
+                          hue(j), "solid" if g is None else DASHES[j % len(DASHES)],
+                          points=dots, stack=stack))
+        values.append(ys)
+    if how != "mean":
+        return lines, bands
+    # a band of a mean wears its trace's colour only where it names the trace (from 1.8); one
+    # naming none is about the panel, in the neutral, as before -- among several groups it is
+    # its group's, in the colour of the trace it is about or else the group's first (1.23)
+    for label, lo, hi, *of in mean_band_of(first, int(w.sum())):
+        owner = _band_owner(first, label, of)
+        colour = ((hue(owner) if of else NEUTRAL) if g is None
+                  else hue(0 if owner is None else owner))
+        bands.append(Band(label, xs, lo, hi, colour))
+    if first.mean_band is None and len(group) > 1 and bool(np.all(w == w[0])):
+        for j, (label, _) in enumerate(first.traces):
+            sd = values[j].std(axis=0, ddof=1)
+            bands.append(Band(f"±1 standard deviation of {len(group)} runs · {label}", xs,
+                              lines[j].y - sd, lines[j].y + sd, hue(j)))
+    return lines, bands
+
+
+def _alike(a: Line | Band, b: Line | Band, *, labels: bool = True) -> bool:
+    """Two lines, or two bands, drawn alike: the same numbers on the same abscissa, and with
+    ``labels`` the same words."""
+    if labels and a.label != b.label:
+        return False
+    names = ("x", "y") if isinstance(a, Line) else ("x", "lo", "hi")
+    return all(np.shape(getattr(a, n)) == np.shape(getattr(b, n))
+               and np.array_equal(np.asarray(getattr(a, n), float),
+                                  np.asarray(getattr(b, n), float), equal_nan=True)
+               for n in names)
+
+
+def _across_groups(groups: list[tuple[str, list[tuple[str, Series]]]],
+                   pooled: list[tuple[list[Line], list[Band]]], how: str,
+                   runs: int) -> tuple[tuple[Line, ...], tuple[Band, ...]]:
+    """The groups' pooled lines and bands on one pair of axes (from 1.23): one group's as they
+    are; of several, each named by its group's words, but a line or band every group holds
+    alike -- one truth -- drawn once and said to be, in the first colour no group wears, as the
+    overlay draws a trace every run holds."""
+    if len(groups) == 1:
+        lines, bands = pooled[0]
+        return tuple(lines), tuple(bands)
+    first = groups[0][1][0][1]
+    same = [j for j in range(len(pooled[0][0]))
+            if all(_alike(pooled[0][0][j], p[0][j], labels=False) for p in pooled[1:])]
+    held = [{b.label: b for b in group_bands} for _, group_bands in pooled]
+    same_bands = [label for label, b in held[0].items()
+                  if all(label in other and _alike(b, other[label]) for other in held[1:])]
+    after = len(groups)
+    lines, bands = [], []
+    for g, ((words, _), (group_lines, group_bands)) in enumerate(zip(groups, pooled)):
+        for j, line in enumerate(group_lines):
+            if j not in same:
+                lines.append(dataclasses.replace(line, label=f"{words} — {line.label}"))
+            elif g == 0:
+                lines.append(dataclasses.replace(
+                    line, label=f"{capital(_POOL_WORDS[how])} of {runs} runs · "
+                                f"{first.traces[j][0]} (identical in every group)",
+                    color=first.colours[j] if first.colours else series_color(after + same.index(j)),
+                    dash="solid"))
+        for band in group_bands:
+            if band.label not in same_bands:
+                bands.append(dataclasses.replace(band, label=f"{words} — {band.label}"))
+            elif g == 0:
+                bands.append(dataclasses.replace(
+                    band, label=f"{band.label} (identical in every group)",
+                    color=series_color(after + len(same) + same_bands.index(band.label))))
+    return tuple(lines), tuple(bands)
+
+
 def _finished(panel: Panel, x_log: bool | None, y_log: bool | None,
               declared: tuple[bool, bool] = (False, False),
               x_range: tuple[float, float] | None = None) -> Panel:
@@ -504,14 +669,42 @@ def _fields(pairs: Pairs) -> dict[str, dict[str, Any]]:
     return {f["name"]: f for f in fields_of(type(pairs[0][1].config))}
 
 
-def _value(record: Any, name: str) -> Any:
+class _DoesNotApply:
+    """The value of a setting the run did not apply: a setting it needs (``needs``) held a value
+    outside its gate, so the run ignored it, whatever it saved (from 1.25). One value of its own:
+    it differs from every value the setting can hold, and is worded so."""
+
+    def __repr__(self) -> str:
+        return "does not apply"
+
+
+#: What :func:`_value` gives for a setting the run did not apply (:class:`_DoesNotApply`).
+DOES_NOT_APPLY = _DoesNotApply()
+
+
+@functools.cache
+def _needs(cls: type) -> dict[str, dict[str, Any]]:
+    """Each setting of ``cls`` that needs others, and their gates (``needs``)."""
+    return {f["name"]: f["needs"] for f in fields_of(cls) if f["needs"]}
+
+
+def _saved(record: Any, name: str) -> Any:
     """A setting as its record saved it: a list of rows as its dicts, which compare by what they
     hold (a row object carries an instance name of its own, so two equal lists never matched)."""
     return flat(type(record.config), to_dict(record.config))[name]
 
 
+def _value(record: Any, name: str) -> Any:
+    """A setting as the run applied it: as saved (:func:`_saved`), or :data:`DOES_NOT_APPLY`
+    where a setting it needs held a value outside its gate (from 1.25)."""
+    cls = type(record.config)
+    held = flat(cls, to_dict(record.config))
+    return held[name] if gates_hold(_needs(cls).get(name), held) else DOES_NOT_APPLY
+
+
 def distinct(pairs: Pairs, *, but: Sequence[str] = ()) -> list[str]:
-    """The settings whose saved values differ across the runs, in declared order, but ``but``."""
+    """The settings whose values differ across the runs, in declared order, but ``but``: a
+    setting one run did not apply and another did differs (:func:`_value`, from 1.25)."""
     out = []
     for name in _fields(pairs):
         if name not in but and len({repr(_value(rec, name)) for _, rec in pairs}) > 1:
@@ -527,6 +720,8 @@ def telling(pairs: Pairs, vs: str) -> list[str]:
 
 
 def _words(f: dict[str, Any], value: Any) -> str:
+    if value is DOES_NOT_APPLY:
+        return f"{f['label']}: {value!r}"
     text = f"{value:.4g}" if isinstance(value, float) else str(value)
     return f"{f['label']} = {text}" + (f" {f['unit']}" if f["unit"] else "")
 
@@ -564,10 +759,18 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
                   if n.reference_of == number and all(n.name in rec.numbers for _, rec in pairs)]
 
     values = [_value(rec, vs) for _, rec in pairs]
-    numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)
+    def is_number(v: Any) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    numeric = all(is_number(v) for v in values)
     # keyed by repr: a list setting (Q, R) is placed by name, as a choice is, and a list cannot
     # key a dict (TypeError, code review 2026-11-11)
     names = list(dict.fromkeys(repr(v) for v in values))
+    if DOES_NOT_APPLY in values:
+        # a run that did not apply the setting stands at a place of its own, after the values,
+        # and those, all numbers, in their order (from 1.25)
+        held = {repr(v): v for v in values if v is not DOES_NOT_APPLY}
+        names = sorted(held, key=held.get) if all(is_number(v) for v in held.values()) else list(held)
+        names.append(repr(DOES_NOT_APPLY))
     where = ({repr(v): float(v) for v in values} if numeric
              else {repr(v): float(names.index(repr(v))) for v in values})
     xs_all = np.array([where[repr(v)] for v in values])
@@ -591,7 +794,7 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
         at: dict[float, list[tuple[str, Any]]] = {}
         for run, rec in sorted(members, key=lambda m: [repr(_value(m[1], r)) for r in replicates]):
             at.setdefault(where[repr(_value(rec, vs))], []).append((run, rec))
-        px, py, texts, spread = [], [], [], []
+        px, py, texts, spread, err, counts = [], [], [], [], [], []
         for xv in sorted(at):
             here = at[xv]
             if runs != "each" and len(here) > 1:
@@ -599,13 +802,22 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
                 px.append(xv); spread.append(0.0)
                 py.append(float(ys.mean() if runs == "mean" else np.sqrt(np.mean(ys ** 2))))
                 texts.append(f"{capital(_POOL_WORDS[runs])} of " + ", ".join(r for r, _ in here))
+                # a mean's bar: its runs' sample standard deviation, n - 1 (from 1.24)
+                err.append(float(ys.std(ddof=1)) if runs == "mean" else float("nan"))
+                counts.append(len(here))
                 continue
             for i, (run, rec) in enumerate(here):
                 px.append(xv); py.append(float(rec.numbers[number])); texts.append(run)
                 k = (i - (len(here) - 1) / 2) * step
                 spread.append(xv * (10.0 ** k - 1.0) if geometric else k)
+                err.append(float("nan")); counts.append(1)
+        # bars and counts only where some point pools two runs or more: a line of single runs
+        # is drawn as before 1.24
+        pooled = any(c > 1 for c in counts)
         lines.append(Line(label, px, py, series_color(g), points=bool(points),
-                          texts=tuple(texts), spread=tuple(spread)))
+                          texts=tuple(texts), spread=tuple(spread),
+                          err=tuple(err) if pooled and runs == "mean" else (),
+                          counts=tuple(counts) if pooled else ()))
         # the numbers this one is the published or stated value of: dashed in its colour, at
         # the same places, by the same statistic
         for ref in references:
