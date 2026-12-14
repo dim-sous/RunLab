@@ -466,6 +466,48 @@ def test_mean_pools_runs_of_two_amplitudes_into_a_line_per_group_in_the_browser(
         assert not errors, errors
 
 
+#: On every chart, each trace's bars as sent, and each bar's drawn box, [width, height] in px.
+_BARS = """() => {
+  const out = [];
+  const walk = root => root.querySelectorAll('*').forEach(el => {
+    if (el.classList && el.classList.contains('js-plotly-plot') && el.data)
+      out.push({sent: el.data.map(t => t.error_y ? t.error_y.array : null),
+                drawn: [...el.querySelectorAll('path.yerror')].map(p => {
+                  const r = p.getBBox(); return [Math.round(r.width), Math.round(r.height)]; })});
+    if (el.shadowRoot) walk(el.shadowRoot);
+  });
+  walk(document);
+  return out;
+}"""
+
+
+def test_mean_on_the_number_card_draws_a_bar_on_each_pooled_point_in_the_browser(tmp_path) -> None:
+    """1.24: two amplitudes by two seeds and a third amplitude on one seed, Mean on the number
+    card: a bar on each of the two pooled points and none on the lone run's."""
+    noisy = ("noise=0.5",)
+    more = (("a-s1", ("seed=1", *noisy)), ("a-s2", ("seed=2", *noisy)),
+            ("b-s1", ("amplitude=2", "seed=1", *noisy)), ("b-s2", ("amplitude=2", "seed=2", *noisy)),
+            ("c-s1", ("amplitude=3", "seed=1", *noisy)))
+    with _served(tmp_path, "?shown=a-s1,a-s2,b-s1,b-s2,c-s1",
+                 more=more) as (page, errors, _root, _out_dir):
+        _shows(page, "7 on disk")
+        page.locator("td", has_text="RMS of y").first.click()      # a number card
+        _shows(page, "vs A")
+        page.get_by_role("button", name="Mean", exact=True).click()
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            bars = [b for b in page.evaluate(_BARS) if any(b["sent"])]
+            if bars:
+                break
+            page.wait_for_timeout(300)
+        [chart] = bars
+        [sent] = [a for a in chart["sent"] if a]
+        assert len(sent) == 3 and sent[0] > 0 and sent[1] > 0 and sent[2] is None, sent
+        assert len(chart["drawn"]) == 3 and all(h > 0 for _, h in chart["drawn"][:2]), chart
+        assert chart["drawn"][2] == [0, 0], "the lone run's point: nothing drawn"
+        assert not errors, errors
+
+
 def _overlapping(boxes: list[list]) -> list[str]:
     out = []
     for i, a in enumerate(boxes):

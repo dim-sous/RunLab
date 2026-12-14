@@ -420,6 +420,79 @@ def test_a_sweep_over_positive_values_takes_a_log_axis_with_its_runs_side_by_sid
         sweep_of(named, "rms_u", vs="shape", x_log=True)
 
 
+def _seeded(amplitudes=(1.0, 2.0), noises=(0.25, 0.5), seeds=(1, 2, 3)) -> list:
+    """Wave runs of every amplitude, noise and seed given."""
+    return [(f"A{a}-n{n}-s{s}", wave.run(wave.Config(amplitude=a, noise=n, seed=s)))
+            for a in amplitudes for n in noises for s in seeds]
+
+
+def test_a_mean_on_the_number_card_carries_a_bar_of_its_runs_sample_standard_deviation() -> None:
+    """1.24: with Mean, a colour's runs at one value pool into their mean, with a bar of their
+    sample standard deviation, n - 1, which its hover and the table give with n."""
+    pairs = _seeded()
+    panel = sweep_of(pairs, "rms_y", vs="amplitude", runs="mean")
+    lines = panel.axes[0].lines
+    assert [ln.label for ln in lines] == ["σ = 0.25", "σ = 0.5"]
+    for line, noise in zip(lines, (0.25, 0.5)):
+        assert list(line.x) == [1.0, 2.0] and line.counts == (3, 3)
+        for x, y, err in zip(line.x, line.y, line.err):
+            ys = np.array([rec.numbers["rms_y"] for _, rec in pairs
+                           if (rec.config.amplitude, rec.config.noise) == (x, noise)])
+            assert (y, err) == (ys.mean(), ys.std(ddof=1)), (noise, x)
+    traces = [t for t in figure_of(panel)["data"] if "error_y" in t]
+    assert [t["error_y"]["array"] for t in traces] == [list(ln.err) for ln in lines]
+    assert traces[0]["customdata"][0] == \
+        f" ± {lines[0].err[0]:.6g} (standard deviation of 3 runs)"
+    assert traces[0]["hovertemplate"] == "%{text}: %{y:.6g}%{customdata}"
+    assert traces[0]["text"][0] == "Mean of A1.0-n0.25-s1, A1.0-n0.25-s2, A1.0-n0.25-s3"
+    table = table_of(panel)
+    assert table.header == ("trace", "point", "A", "RMS of y [-]", "standard deviation", "runs")
+    assert [row[4:] for row in table.rows] == [(e, 3) for ln in lines for e in ln.err]
+
+
+def test_the_saved_picture_of_a_mean_draws_the_same_bars(tmp_path, monkeypatch) -> None:
+    import matplotlib.axes
+    drawn, real = [], matplotlib.axes.Axes.errorbar
+
+    def errorbar(self, x, y, *args, yerr=None, **kwargs):
+        drawn.append((list(x), list(y), list(yerr), kwargs["ecolor"]))
+        return real(self, x, y, *args, yerr=yerr, **kwargs)
+    monkeypatch.setattr(matplotlib.axes.Axes, "errorbar", errorbar)
+    pairs = _seeded(noises=(0.5,))
+    draw_sweep(pairs, tmp_path, "rms_y", vs="amplitude", runs="mean")
+    [line] = sweep_of(pairs, "rms_y", vs="amplitude", runs="mean").axes[0].lines
+    assert drawn == [(list(line.x), list(line.y), list(line.err), line.color)]
+    drawn.clear()
+    draw_sweep(pairs, tmp_path / "each", "rms_y", vs="amplitude")
+    assert drawn == [], "each run its own point: no bar"
+
+
+def test_no_bar_where_a_point_is_one_run_or_the_runs_are_pooled_by_their_rms() -> None:
+    pairs = _seeded(noises=(0.5,))
+    each = sweep_of(pairs, "rms_y", vs="amplitude")
+    assert (each.axes[0].lines[0].err, each.axes[0].lines[0].counts) == ((), ())
+    assert not any("error_y" in t for t in figure_of(each)["data"])
+    assert table_of(each).header == ("trace", "point", "A", "RMS of y [-]")
+    rms = sweep_of(pairs, "rms_y", vs="amplitude", runs="rms")
+    assert (rms.axes[0].lines[0].err, rms.axes[0].lines[0].counts) == ((), (3, 3))
+    assert not any("error_y" in t for t in figure_of(rms)["data"])
+    assert table_of(rms).header == ("trace", "point", "A", "RMS of y [-]", "runs"), "no spread computed"
+    assert [row[4:] for row in table_of(rms).rows] == [(3,), (3,)]
+    # a third amplitude flown on one seed alone: its point is that run, with no bar
+    lone = pairs + _seeded(amplitudes=(3.0,), noises=(0.5,), seeds=(1,))
+    panel = sweep_of(lone, "rms_y", vs="amplitude", runs="mean")
+    [line] = panel.axes[0].lines
+    assert line.counts == (3, 3, 1) and np.isnan(line.err[2]) and line.texts[2] == "A3.0-n0.5-s1"
+    [trace] = figure_of(panel)["data"]
+    assert trace["error_y"]["array"][2] is None and trace["customdata"][2] == ""
+    assert trace["error_y"]["width"] == 0, "a point with no bar is drawn as a bar of no length"
+    assert table_of(panel).rows[2][4:] == ("", 1)
+    # every point one run: drawn as before 1.24
+    singles = sweep_of(_seeded(noises=(0.5,), seeds=(1,)), "rms_y", vs="amplitude", runs="mean")
+    assert (singles.axes[0].lines[0].err, singles.axes[0].lines[0].counts) == ((), ())
+    assert table_of(singles).header == ("trace", "point", "A", "RMS of y [-]")
+
+
 def test_the_table_is_exactly_what_the_chart_draws(lags) -> None:
     rec = lags[0][1]
     s = next(x for x in rec.series() if x.name == "output")

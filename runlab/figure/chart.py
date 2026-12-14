@@ -11,7 +11,8 @@ Two kinds of figure over ``pairs`` -- ``(run name, record)`` in the order the ru
   group a colour of its own and each quantity a dash;
 * :func:`sweep_of`, one summary number against a setting: every run a point, coloured by the
   settings that tell the runs apart but a replicate (the seed), runs of one colour at one value
-  side by side in replicate order, or pooled into their mean or RMS there.
+  side by side in replicate order, or pooled into their mean or RMS there -- a mean with a bar
+  of its runs' sample standard deviation from 1.24.
 
 Every keyword is a way of shaping the drawing (a card's controls on the Lab's page, the
 developer's answers of 2026-11-17); what the figure cannot draw it refuses in words
@@ -715,7 +716,7 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
         at: dict[float, list[tuple[str, Any]]] = {}
         for run, rec in sorted(members, key=lambda m: [repr(_value(m[1], r)) for r in replicates]):
             at.setdefault(where[repr(_value(rec, vs))], []).append((run, rec))
-        px, py, texts, spread = [], [], [], []
+        px, py, texts, spread, err, counts = [], [], [], [], [], []
         for xv in sorted(at):
             here = at[xv]
             if runs != "each" and len(here) > 1:
@@ -723,13 +724,22 @@ def sweep_of(pairs: Pairs, number: str, *, vs: str, by: Sequence[str] | None = N
                 px.append(xv); spread.append(0.0)
                 py.append(float(ys.mean() if runs == "mean" else np.sqrt(np.mean(ys ** 2))))
                 texts.append(f"{capital(_POOL_WORDS[runs])} of " + ", ".join(r for r, _ in here))
+                # a mean's bar: its runs' sample standard deviation, n - 1 (from 1.24)
+                err.append(float(ys.std(ddof=1)) if runs == "mean" else float("nan"))
+                counts.append(len(here))
                 continue
             for i, (run, rec) in enumerate(here):
                 px.append(xv); py.append(float(rec.numbers[number])); texts.append(run)
                 k = (i - (len(here) - 1) / 2) * step
                 spread.append(xv * (10.0 ** k - 1.0) if geometric else k)
+                err.append(float("nan")); counts.append(1)
+        # bars and counts only where some point pools two runs or more: a line of single runs
+        # is drawn as before 1.24
+        pooled = any(c > 1 for c in counts)
         lines.append(Line(label, px, py, series_color(g), points=bool(points),
-                          texts=tuple(texts), spread=tuple(spread)))
+                          texts=tuple(texts), spread=tuple(spread),
+                          err=tuple(err) if pooled and runs == "mean" else (),
+                          counts=tuple(counts) if pooled else ()))
         # the numbers this one is the published or stated value of: dashed in its colour, at
         # the same places, by the same statistic
         for ref in references:
