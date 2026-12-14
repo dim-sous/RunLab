@@ -474,7 +474,8 @@ def test_runs_that_differ_in_their_seed_alone_pool_on_a_card_into_one_line(tmp_p
     fig = _figure(lab, "y")
     names = [t["name"] for t in fig["data"] if t.get("showlegend") is not False]
     assert names == ["95% interval of the mean, N = 2", "Mean of 2 runs · y"]
-    assert _greyed(lab, "y")["Run | Quantity"] == "The pooled runs are one line per quantity"
+    assert _greyed(lab, "y")["Run | Quantity"] == \
+        "Pooled: a colour per group of runs, a dash per quantity; one group, a colour per quantity"
 
 
 # --- a card's controls: the axes, the runs, the drawing, the view ------------------------------

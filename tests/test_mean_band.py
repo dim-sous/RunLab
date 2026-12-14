@@ -110,6 +110,96 @@ def test_a_band_edge_of_another_length_is_refused_and_the_projects_check_finds_i
         check_project(runs=[path], sources=[])
 
 
+# --- runs of several settings pool group by group (1.23) -------------------------------------
+
+def _groups(amplitudes=(1.0, 2.0), seeds=(1, 2, 3), **more) -> list[tuple[str, wave.Record]]:
+    """A run per amplitude and seed: a group per amplitude, its runs differing in the seed."""
+    return [_run(f"A{a:g}-s{s}", s, 1, amplitude=a, **more) for a in amplitudes for s in seeds]
+
+
+def _no_band(monkeypatch, *, u: bool = False) -> None:
+    """The wave's y pooled by its mean with no band of a mean declared (and, with ``u``, the wave
+    beside it as a second trace)."""
+    def series(self):
+        traces = (("y", self.y),) + ((("u", self.u),) if u else ())
+        return (Series(name="y", x=self.t, x_label="t", y_label="y", traces=traces,
+                       pooled=("mean", "rms"), averaged=self.config.draws),)
+    monkeypatch.setattr(wave.Record, "series", series)
+
+
+def test_runs_of_two_amplitudes_pool_into_a_line_per_group_each_inside_its_own_band() -> None:
+    pairs = _groups()
+    assert pool_refusal(pairs, "y", "mean") == "" and pool_refusal(pairs, "y", "rms") == ""
+    [axes] = chart_of(pairs, "y", runs="mean").axes
+    assert [ln.label for ln in axes.lines] == ["A = 1 — Mean of 3 runs · y",
+                                               "A = 2 — Mean of 3 runs · y"]
+    assert axes.lines[0].color != axes.lines[1].color, "a colour per group"
+    for line, band, group in zip(axes.lines, axes.bands, (pairs[:3], pairs[3:])):
+        ys = np.array([rec.y for _, rec in group])
+        assert np.array_equal(line.y, np.ones(3) @ ys / 3), "the mean of the group's own runs"
+        half = Z * SIGMA / np.sqrt(3)
+        u = group[0][1].u
+        assert band.label.endswith("95% interval of the mean, N = 3")
+        assert np.array_equal(band.lo, u - half) and np.array_equal(band.hi, u + half)
+        assert band.color == line.color, "a group's band in its group's colour"
+    [rms] = chart_of(pairs, "y", runs="rms").axes
+    for line, group in zip(rms.lines, (pairs[:3], pairs[3:])):
+        ys = np.array([rec.y for _, rec in group])
+        assert np.array_equal(line.y, np.sqrt(np.ones(3) @ ys ** 2 / 3))
+    assert rms.bands == ()
+
+
+def test_where_no_band_of_a_mean_is_declared_each_group_is_drawn_inside_its_spread(
+        monkeypatch) -> None:
+    _no_band(monkeypatch)
+    pairs = _groups()
+    [axes] = chart_of(pairs, "y", runs="mean").axes
+    assert [b.label for b in axes.bands] == [
+        "A = 1 — ±1 standard deviation of 3 runs · y", "A = 2 — ±1 standard deviation of 3 runs · y"]
+    for band, group in zip(axes.bands, (pairs[:3], pairs[3:])):
+        ys = np.array([rec.y for _, rec in group])
+        sd = ys.std(axis=0, ddof=1)
+        assert np.allclose(band.lo, ys.mean(axis=0) - sd, rtol=0, atol=1e-14)
+        assert np.allclose(band.hi, ys.mean(axis=0) + sd, rtol=0, atol=1e-14)
+    # one group: the same spread, under the words of old
+    [alone] = chart_of(pairs[:3], "y", runs="mean").axes
+    assert [b.label for b in alone.bands] == ["±1 standard deviation of 3 runs · y"]
+    # no spread of one run, nor of runs that are means of different numbers of draws, nor an RMS
+    lonely = pairs[:3] + [_run("A2-s1", 1, 1, amplitude=2.0)]
+    assert [b.label for b in chart_of(lonely, "y", runs="mean").axes[0].bands] == [
+        "A = 1 — ±1 standard deviation of 3 runs · y"]
+    mixed = [_run("a", 1, 1), _run("b", 2, 3)]
+    assert chart_of(mixed, "y", runs="mean").axes[0].bands == ()
+    assert chart_of(pairs, "y", runs="rms").axes[0].bands == ()
+
+
+def test_a_trace_every_group_holds_alike_is_drawn_once_and_said_to_be(monkeypatch) -> None:
+    _no_band(monkeypatch, u=True)
+    quiet = [(f"quiet-s{s}", dataclasses.replace(wave.run(wave.Config(noise=0.25, seed=s)),
+                                                 name=f"quiet-s{s}")) for s in (4, 5, 6)]
+    pairs = _groups(amplitudes=(1.0,)) + quiet          # two groups: σ 0.5 and 0.25, one wave u
+    [axes] = chart_of(pairs, "y", runs="mean").axes
+    assert [ln.label for ln in axes.lines] == [
+        "σ = 0.5 — Mean of 3 runs · y", "Mean of 6 runs · u (identical in every group)",
+        "σ = 0.25 — Mean of 3 runs · y"]
+    assert np.allclose(axes.lines[1].y, pairs[0][1].u, rtol=0, atol=1e-15), "the one wave"
+
+
+def test_groups_are_refused_as_one_group_is_and_drawn_on_their_own_grids() -> None:
+    shared = _groups(seeds=(1, 2))[:2] + [_run("A2-s1", 1, 3, amplitude=2.0),
+                                          _run("A2-s3", 3, 1, amplitude=2.0)]
+    assert pool_refusal(shared, "y", "mean") == \
+        "runs A2-s1 and A2-s3 make the same draw: both use seed 3"
+    alone = [_run("A1", 1, 1, amplitude=1.0), _run("A2", 1, 1, amplitude=2.0)]
+    assert pool_refusal(alone, "y", "mean") == \
+        "the runs differ in A: only runs that differ in their Seed alone pool", "no group of two"
+    grids = _groups(amplitudes=(1.0,)) + [_run(f"N20-s{s}", s, 1, samples=20) for s in (4, 5)]
+    [axes] = chart_of(grids, "y", runs="rms").axes
+    assert [len(ln.x) for ln in axes.lines] == [40, 20], "each group on its own grid"
+    split = [grids[0], (grids[1][0], dataclasses.replace(grids[1][1], t=grids[1][1].t * 2))]
+    assert pool_refusal(split, "y", "mean") == "the runs are on different time grids"
+
+
 def test_saved_runs_of_several_draws_pool_into_a_still_with_its_band(tmp_path, monkeypatch) -> None:
     out = tmp_path / "results"
     for name, seed, draws in (("a", 1, 1), ("b", 2, 3)):
