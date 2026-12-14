@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from runlab.figure.chart import chart_of, series_of, sweep_of
+from runlab.figure.chart import chart_of, panels_held, series_of, sweep_of
 from runlab.figure.render import render
 from runlab.record import Record, stamp
 
@@ -23,20 +23,21 @@ def draw(pairs: Sequence[tuple[str, Any]], out_dir: Path, *, panels: Sequence[st
          table: bool = False, **shaping: Any) -> list[Path]:
     """``panels`` (every panel the first record declares, when ``None``) over ``pairs``, each
     shaped by ``shaping`` (:func:`figure.chart.chart_of`'s keywords), with ``table`` the numbers
-    on each beside it as CSV."""
-    names = list(panels) if panels is not None else [s.name for s in pairs[0][1].series()]
-    unknown = [n for n in names if not any(series_of(rec, n) for _, rec in pairs)]
-    if unknown:
-        raise ValueError(f"no run declares the panel(s) {unknown}")
-    prov = stamp(0.0)
-    facts = {"runs": [run for run, _ in pairs],
-             "shaping": {k: (list(v) if isinstance(v, tuple) else v)
-                         for k, v in shaping.items() if v is not None}}
-    out: list[Path] = []
-    for name in names:
-        out += render(chart_of(pairs, name, **shaping), Path(out_dir), prov, facts=facts,
-                      table=table)
-    return out
+    on each beside it as CSV; each run's panel built once (:func:`figure.chart.panels_held`)."""
+    with panels_held():
+        names = list(panels) if panels is not None else [s.name for s in pairs[0][1].series()]
+        unknown = [n for n in names if not any(series_of(rec, n) for _, rec in pairs)]
+        if unknown:
+            raise ValueError(f"no run declares the panel(s) {unknown}")
+        prov = stamp(0.0)
+        facts = {"runs": [run for run, _ in pairs],
+                 "shaping": {k: (list(v) if isinstance(v, tuple) else v)
+                             for k, v in shaping.items() if v is not None}}
+        out: list[Path] = []
+        for name in names:
+            out += render(chart_of(pairs, name, **shaping), Path(out_dir), prov, facts=facts,
+                          table=table)
+        return out
 
 
 def draw_sweep(pairs: Sequence[tuple[str, Any]], out_dir: Path, number: str, *,

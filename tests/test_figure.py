@@ -16,7 +16,7 @@ import pytest
 import runlab.figure.render as render_module
 from runlab import Figure, Series, cli
 from runlab.figure import draw, draw_sweep
-from runlab.figure.chart import INDEX_LABEL, chart_of, distinct, sweep_of
+from runlab.figure.chart import INDEX_LABEL, chart_of, distinct, series_of, sweep_of
 from runlab.figure.own import TEMPLATE, library_dir, own_figure, own_page
 from runlab.figure.render import (DASHES, LEGEND_LINE, SHORT, Axes, Line, Panel, broken,
                                   has_legend, log_refusal, render, table_of)
@@ -538,6 +538,34 @@ def test_a_choice_a_run_did_not_apply_stands_after_the_choices_in_their_order(mo
     assert panel.x_ticks == ((0.0, "square"), (1.0, "sine"), (2.0, "does not apply"))
     [line] = panel.axes[0].lines
     assert (list(line.x), line.texts) == ([0.0, 1.0, 2.0], ("square-A1.0", "sine-A1.0", "sine-A2.0"))
+
+
+def test_within_one_drawing_a_runs_chart_is_built_once_a_name(monkeypatch) -> None:
+    """1.26: a record's ``series()`` builds every chart it declares, and the page's card over N
+    runs asked each run for its chart some 11 N times a draw; within one drawing, once a chart
+    and run, and nothing held after it."""
+    import gc
+    import weakref
+    from runlab.figure.chart import panels_held
+    built = []
+    kind = type(wave.run(wave.Config()))
+    real = kind.series
+    monkeypatch.setattr(kind, "series", lambda self: built.append(self.config.seed) or real(self))
+    pairs = [(f"s{s}", wave.run(wave.Config(noise=0.5, seed=s))) for s in (1, 2, 3)]
+    chart_of(pairs, "y", runs="mean")
+    assert len(built) > 6, "outside one, asked again at each step"
+    built.clear()
+    with panels_held():
+        for _ in range(3):
+            chart_of(pairs, "y", runs="mean")
+        with panels_held():
+            assert series_of(pairs[0][1], "u") is series_of(pairs[0][1], "u")
+        assert series_of(pairs[0][1], "no such chart") is None
+    assert sorted(built) == [1, 1, 1, 2, 3], "once a run for y, once for u, once for none"
+    gone = weakref.ref(pairs[0][1])
+    del pairs
+    gc.collect()
+    assert gone() is None, "nothing held after the drawing"
 
 
 def test_the_table_is_exactly_what_the_chart_draws(lags) -> None:

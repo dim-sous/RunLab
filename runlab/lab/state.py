@@ -9,13 +9,12 @@ twin can draw what it declares.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from runlab.project import get_component, piece_names
 from runlab.record import (COMPONENT_KEY, FILES_KEY, NUMBER_SPECS_KEY, PANEL_GROUPS_KEY,
-                             PANELS_KEY, differences, read_header)
+                             PANELS_KEY, differences, read_file)
 from runlab.record.config import fields_of, flat
 from runlab.record.files import kept, note_of
 
@@ -78,7 +77,7 @@ def _record(path: Path, piece: str) -> dict[str, Any]:
 
 
 def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
-    """One row. A JSON that is not a record is LISTED, carrying ``read_header``'s words as its
+    """One row. A JSON that is not a record is LISTED, carrying ``read_file``'s words as its
     staleness, never raised: the out-dir is a folder people keep things in (a saved settings
     file is how a setup is kept, and ``<command> draw`` can be pointed at it), and one such file must
     not take the page down with it."""
@@ -86,12 +85,10 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
            "panels": [], "panel_groups": {}, "number_specs": [], "numbers": {}, "config": {},
            "provenance": {}, "stale": "", "notes": [], "files": [], "note": ""}
     try:
-        header = read_header(path)                    # the authority on what a record is
+        raw, header = read_file(path)                 # the authority on what a record is
     except ValueError as exc:
         row["stale"] = str(exc)
         return row
-    with open(path) as fh:
-        raw = json.load(fh)
     panels, panel_words = _panels(header.get(PANELS_KEY))
     specs, spec_words = _number_specs(header.get(NUMBER_SPECS_KEY))
     row.update({

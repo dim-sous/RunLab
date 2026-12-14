@@ -39,8 +39,8 @@ from typing import Any, Callable, Optional
 import panel as pn
 
 from runlab.cli import folder_of
-from runlab.figure.chart import (INDEX_LABEL, chart_of, distinct, pool_refusal, series_of,
-                                 sweep_of, telling)
+from runlab.figure.chart import (INDEX_LABEL, chart_of, distinct, panels_held, pool_refusal,
+                                 series_of, sweep_of, telling)
 from runlab.figure.draw import draw, draw_sweep
 from runlab.figure.own import library_dir, own_figure, own_page, save_page
 from runlab.figure.render import log_refusal, table_of
@@ -1270,7 +1270,8 @@ class Lab:
         numbers = [c for c in self.cards if c.kind == "numbers"]
         charts = sorted((c for c in self.cards if c.kind == "chart"),
                         key=lambda c: (place.get(c.chart, len(place)), c.id))
-        self.cards_box.objects = [self._card_view(card) for card in numbers + charts]
+        with panels_held():                 # each run's chart built once for all the cards
+            self.cards_box.objects = [self._card_view(card) for card in numbers + charts]
 
     def _card_view(self, card: shaping.Card) -> pn.Column:
         pairs, refused = self._pairs()

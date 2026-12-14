@@ -41,7 +41,7 @@ from runlab.record.files import files_of, listed, run_files
 
 __all__ = ["Provenance", "stamp", "Quantity", "WORDS", "STATISTICS", "SHARES", "TIME", "Role", "ci",
            "Series", "Figure", "Message", "MESSAGES",
-           "bound_refs", "Number", "number_words", "Record", "read_header", "capital",
+           "bound_refs", "Number", "number_words", "Record", "read_header", "read_file", "capital",
            "run_files", "files_of", "Absent", "AbsentField", "Difference", "differences",
            "COMPONENT_KEY", "PANELS_KEY", "NUMBER_SPECS_KEY", "PANEL_GROUPS_KEY", "FILES_KEY",
            "HEADER_KEYS"]
@@ -854,6 +854,14 @@ class Record:
 
 def read_header(path: str | os.PathLike[str]) -> dict[str, Any]:
     """The header and the name of a record file, without importing its piece."""
+    return read_file(path)[1]
+
+
+def read_file(path: str | os.PathLike[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A record file read once, without importing its piece: all it holds, and its header and
+    name as :func:`read_header` gives them (from 1.26: a listing read each file twice, 0.21 s
+    and 0.25 s for a 14 MB run of the other project on RunLab, 2026-12-11). A file that is not JSON, or
+    carries no header, is refused in words."""
     try:
         with open(path) as fh:
             raw = json.load(fh)
@@ -861,4 +869,4 @@ def read_header(path: str | os.PathLike[str]) -> dict[str, Any]:
         raise ValueError(f"{path} is not a record: not JSON ({exc.msg} at line {exc.lineno})") from None
     if not isinstance(raw, dict) or COMPONENT_KEY not in raw:
         raise ValueError(f"{path} is not a record: it carries no {COMPONENT_KEY!r} header")
-    return {k: raw[k] for k in (*HEADER_KEYS, "name") if k in raw}
+    return raw, {k: raw[k] for k in (*HEADER_KEYS, "name") if k in raw}
