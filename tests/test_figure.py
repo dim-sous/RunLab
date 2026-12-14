@@ -16,7 +16,7 @@ import pytest
 import runlab.figure.render as render_module
 from runlab import Figure, Series, cli
 from runlab.figure import draw, draw_sweep
-from runlab.figure.chart import INDEX_LABEL, chart_of, sweep_of
+from runlab.figure.chart import INDEX_LABEL, chart_of, distinct, sweep_of
 from runlab.figure.own import TEMPLATE, library_dir, own_figure, own_page
 from runlab.figure.render import (DASHES, LEGEND_LINE, SHORT, Axes, Line, Panel, broken,
                                   has_legend, log_refusal, render, table_of)
@@ -491,6 +491,53 @@ def test_no_bar_where_a_point_is_one_run_or_the_runs_are_pooled_by_their_rms() -
     singles = sweep_of(_seeded(noises=(0.5,), seeds=(1,)), "rms_y", vs="amplitude", runs="mean")
     assert (singles.axes[0].lines[0].err, singles.axes[0].lines[0].counts) == ((), ())
     assert table_of(singles).header == ("trace", "point", "A", "RMS of y [-]")
+
+
+def _shapes(seeds=(1, 2)) -> list:
+    """Wave runs of a sine and of a square wave at duties 0.5 and 0.25, each over ``seeds``."""
+    kinds = (("sine", {}), ("sq50", {"shape": "square"}), ("sq25", {"shape": "square", "duty": 0.25}))
+    return [(f"{name}-s{s}", wave.run(wave.Config(noise=0.5, seed=s, **kw)))
+            for name, kw in kinds for s in seeds]
+
+
+def test_a_setting_a_run_did_not_apply_is_a_value_of_its_own_in_every_figure() -> None:
+    """1.25: the wave's duty applies to a square wave alone (``needs``); a sine wave's run, which
+    saved the duty at its default, reads "does not apply" -- a value of its own on the number
+    card's axis, in its colours, and in the words of pooled groups."""
+    pairs = _shapes()
+    assert {rec.config.duty for name, rec in pairs if name.startswith("sine")} == {0.5}, \
+        "saved at its default, as a square wave's of duty 0.5"
+    assert distinct(pairs[:4]) == ["shape", "duty", "seed"], \
+        "applied by one run and not by another, it differs"
+    assert distinct(pairs[:2]) == ["seed"], "applied by neither, it does not"
+    panel = sweep_of(pairs, "rms_y", vs="duty", runs="mean")
+    assert panel.x_ticks == ((0.0, "0.25"), (1.0, "0.5"), (2.0, "does not apply")), \
+        "the numbers in their order, then a place of its own"
+    sine, square = panel.axes[0].lines
+    assert (sine.label, list(sine.x), square.label, list(square.x)) == \
+        ("Shape = sine", [2.0], "Shape = square", [0.0, 1.0])
+    colours = sweep_of(pairs, "rms_y", vs="shape")
+    assert [ln.label for ln in colours.axes[0].lines] == \
+        ["Duty: does not apply", "Duty = 0.5", "Duty = 0.25"]
+    pooled = chart_of(pairs, "y", runs="mean").axes[0]
+    assert [ln.label for ln in pooled.lines] == [
+        "Shape = sine, Duty: does not apply — Mean of 2 runs · y",
+        "Shape = square, Duty = 0.5 — Mean of 2 runs · y",
+        "Shape = square, Duty = 0.25 — Mean of 2 runs · y"]
+
+
+def test_a_choice_a_run_did_not_apply_stands_after_the_choices_in_their_order(monkeypatch) -> None:
+    """Names keep the order the runs show them in; the runs that did not apply the setting stand
+    after them. The wave declares no choice behind a gate: here its shape needs an amplitude of
+    1."""
+    import runlab.figure.chart as chart_module
+    monkeypatch.setattr(chart_module, "_needs", lambda cls: {"shape": {"amplitude": {"in": [1.0]}}})
+    pairs = [(f"{shape}-A{a}", wave.run(wave.Config(shape=shape, amplitude=a)))
+             for a, shape in ((2.0, "sine"), (1.0, "square"), (1.0, "sine"))]
+    panel = sweep_of(pairs, "rms_u", vs="shape", by=())
+    assert panel.x_ticks == ((0.0, "square"), (1.0, "sine"), (2.0, "does not apply"))
+    [line] = panel.axes[0].lines
+    assert (list(line.x), line.texts) == ([0.0, 1.0, 2.0], ("square-A1.0", "sine-A1.0", "sine-A2.0"))
 
 
 def test_the_table_is_exactly_what_the_chart_draws(lags) -> None:

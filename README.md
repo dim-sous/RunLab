@@ -259,7 +259,7 @@ setting's `metadata` carries `group` (required) and any of:
 | `group` | the heading the form puts the setting under |
 | `unit` | the unit the setting is typed in |
 | `lines` | each choice's own line of description, `{choice: words}` |
-| `needs` | when the setting applies: `{other: {"in": [values]}}`; a value set while it does not apply is refused |
+| `needs` | when the setting applies: `{other: {"in": [values]}}`; a value set while it does not apply is refused. A run's figures read a setting it did not apply as "does not apply", a value of its own (from 1.25) |
 | `replicate` | `True` on a setting that only re-draws the noise (a seed) |
 | `draws` | on a replicate, the setting that counts the draws a run makes from it |
 | `record_of` | on a path setting, the piece whose saved run it names, or a name in `provides`: then a run of any piece that provides it |
