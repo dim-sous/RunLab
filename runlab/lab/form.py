@@ -149,15 +149,14 @@ class Form:
 
     def state_of(self, f: dict[str, Any]) -> tuple[bool, str]:
         """``(off, reason)``: greyed behind a closed gate or as the sweep axis, with the reason
-        the page writes under it; ``(False, "")`` otherwise. A gate only some rungs open greys
+        the page writes on its row; ``(False, "")`` otherwise. A gate only some rungs open greys
         nothing: :meth:`note` warns when such a setting is set."""
         if f["name"] == self.swept():
-            return True, say("form.sweep_axis", setting=f["label"])
+            return True, say("form.sweep_axis")
         for other, gate in (f.get("needs") or {}).items():
             if self.gate_status(other, gate) == "none":
                 wanted = " or ".join(as_text(v) for v in gate.get("in", []))
-                return True, say("form.gated", setting=f["label"], other=self.label(other),
-                                 wanted=wanted, value=self.effective(other))
+                return True, say("form.gated", other=self.label(other), wanted=wanted)
         return False, ""
 
     # -- typing

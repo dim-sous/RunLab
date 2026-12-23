@@ -282,22 +282,34 @@ def test_a_folded_groups_settings_are_folded_until_opened_and_say_what_changed(t
     assert body.visible and head.value, "opened, it stays open"
 
 
-def test_a_setting_with_a_range_shows_it_under_its_box_and_one_without_shows_nothing(
+def _row_says(lab, name: str) -> list[str]:
+    """What the page shows of a setting at the end of its row of the form."""
+    for grid in lab.page().select(pn.GridBox):
+        if lab._labels[name] in grid.objects:
+            at = grid.objects.index(lab._labels[name])
+            return [re.sub(r"<[^>]+>", "", o.object) for o in grid.objects[at + 3].objects
+                    if o.visible]
+    raise AssertionError(f"{name} has no row")
+
+
+def test_a_setting_with_a_range_shows_it_on_its_row_and_one_without_shows_nothing(
         two_runs) -> None:
     """The range is on the page before anything is typed; BESS's page had it in a mouse-over."""
     lab, *_ = _lab(two_runs)
-    whole = lab.page()
-    under: dict[str, list[str]] = {}
-    for col in whole.select(pn.Column):
-        for f in lab.form.fields:
-            if col.objects and col.objects[0] is lab._controls.get(f["name"]):
-                under[f["name"]] = [re.sub(r"<[^>]+>", "", o.object) for o in col.objects[1:]
-                                    if isinstance(o, pn.pane.HTML)]
-    assert under["duty"][0] == "(0 … 1)" and under["samples"][0] == "[2 … ∞)"
-    ranged = [n for n in under if interval(lab.form.by_name[n])]
-    assert all(under[n][0] == interval(lab.form.by_name[n]) and len(under[n]) == 2 for n in ranged)
-    plain = [n for n in under if n not in ranged]
-    assert plain and all(len(under[n]) == 1 for n in plain), "the note's line alone"
+    assert _row_says(lab, "samples") == ["[2 … ∞)"]
+    free = [f["name"] for f in lab.form.fields if not lab.form.state_of(f)[0]]
+    assert all(_row_says(lab, n) == [r for r in [interval(lab.form.by_name[n])] if r] for n in free)
+    assert any(not _row_says(lab, n) for n in free), "no range, nothing said"
+
+
+def test_a_greyed_setting_says_why_in_the_place_of_its_range(two_runs) -> None:
+    lab, *_ = _lab(two_runs)
+    [why] = _row_says(lab, "duty")
+    assert why == "Only when Shape is square", "the reason alone"
+    _pick(lab, "shape", "square")
+    assert _row_says(lab, "duty") == ["(0 … 1)"]
+    _pick(lab, "shape", "")
+    assert _row_says(lab, "duty") == [why]
 
 
 def test_a_typed_box_is_empty_and_greyed_once_a_pick_shuts_its_gate(two_runs) -> None:
@@ -310,7 +322,7 @@ def test_a_typed_box_is_empty_and_greyed_once_a_pick_shuts_its_gate(two_runs) ->
     assert box.value == "" and box.value_input == "" and box.disabled
     assert lab.form.set == {}
     assert lab._notes["duty"].visible and \
-        "applies only when Shape is square" in lab._notes["duty"].object, "said under it"
+        "Only when Shape is square" in lab._notes["duty"].object, "said on its row"
     assert "taken back" in lab.form_note.object      # said, not silently dropped
     _pick(lab, "shape", "square")
     assert not box.disabled
@@ -323,7 +335,7 @@ def test_the_sweep_axis_box_is_greyed_once_the_sweep_row_names_it_and_holds_valu
     assert not lab._controls["amplitude"].disabled           # named, no values yet
     _sweep(lab, "amplitude", "1,5")
     assert lab._controls["amplitude"].disabled and lab._controls["amplitude"].value == ""
-    assert lab._notes["amplitude"].visible and "is the sweep axis" in lab._notes["amplitude"].object
+    assert lab._notes["amplitude"].visible and "The sweep axis" in lab._notes["amplitude"].object
     _name(lab, "sw")
     lab._run()
     assert _queued(queue) == [("sw-amplitude-1", [("amplitude", "1")]),
@@ -1260,8 +1272,9 @@ def test_a_bar_sets_the_centreline_on_its_children_and_the_form_is_one_set_of_tr
 
     The FORM is one grid per section wearing the SAME fixed tracks, so a box in one section sits
     under a box in another -- tracks that size to their own content line up only within one grid,
-    which left the boxes 196px apart across sections. The cells go in bare, three per field: a
-    row of its own is a separate flex box and two of them share no geometry.
+    which left the boxes 196px apart across sections. The cells go in bare, one setting a row
+    (1.30): label, box, unit, what is said of it; a row of its own is a separate flex box and two
+    of them share no geometry.
     """
     lab, *_ = _lab(two_runs)
     whole = lab.page()
@@ -1281,11 +1294,15 @@ def test_a_bar_sets_the_centreline_on_its_children_and_the_form_is_one_set_of_tr
     per_group: dict[str, int] = {}
     for f in lab.form.fields:
         per_group[f["group"]] = per_group.get(f["group"], 0) + 1
-    assert sorted(len(g.objects) for g in grids) == sorted(n * 3 for n in per_group.values()), \
-        "three cells per field, and nothing else in the grid"
+    assert sorted(len(g.objects) for g in grids) == sorted(n * 4 for n in per_group.values()), \
+        "four cells per field, and nothing else in the grid"
     for g in grids:
-        assert g.ncols == 6 and skin.FORM_GRID in (g.stylesheets or []), \
-            "every section wears the same six tracks, or the sections do not line up"
+        assert g.ncols == 4 and skin.FORM_GRID in (g.stylesheets or []), \
+            "every section wears the same four tracks, or the sections do not line up"
+    for f in lab.form.fields:
+        [cells] = [g.objects[i:i + 4] for g in grids for i in range(0, len(g.objects), 4)
+                   if g.objects[i] is lab._labels[f["name"]]]
+        assert cells[1] is lab._controls[f["name"]], "a setting's box beside its own label"
 
 
 def test_the_page_renders_with_two_runs_and_every_kind_of_card(two_runs) -> None:

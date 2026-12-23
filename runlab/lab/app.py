@@ -77,9 +77,9 @@ _LABEL = f"{_DIM};font-size:12px;line-height:24px;display:inline-block"
 _TOOL_MARGIN = (2, 3)
 #: The most a table in a card's place takes of the page's height before it scrolls (BESS).
 _TABLE_PX = 420
-#: The width of the column a chart group's words stand in, before its charts: the form's label
-#: track (RCWS: in 100 px the longest group name took three lines).
-_GROUP_PX = skin.LABEL_PX
+#: The width of the column a chart group's words stand in, before its charts (RCWS: in 100 px the
+#: longest group name took three lines).
+_GROUP_PX = 170
 #: The columns the chart list's index of groups is read down (RCWS).
 _INDEX_COLUMNS = 3
 #: The compare table's settings choice: each choice's slot, and what it asks for (``view.SETTINGS``).
@@ -202,7 +202,7 @@ class _Rows:
             self._boxes.append(box)
             self._buttons.append(drop)
             rows.append(pn.Row(_html(html.escape(label.format(i + 1) + " ="), margin=0,
-                                     style=f"{_MONO};font-size:12.5px;display:block;width:64px"),
+                                     style=f"{_MONO};font-size:12.5px;{skin.BESIDE};width:64px"),
                                box, drop, sizing_mode="stretch_width", margin=(0, 0, 4, 0)))
         more = _widget(pn.widgets.Button, label=add, width=120, margin=(2, 0, 0, 64),
                        disabled=self._disabled)
@@ -596,8 +596,10 @@ class Lab:
         self._known: set[int] = {r.id for r in self.queue.runs()}
         self._controls: dict[str, Any] = {}
         self._labels: dict[str, pn.pane.HTML] = {}
-        #: the line under each setting: what Run refused in it, else why it is greyed
+        #: what is said on each setting's row: what Run refused in it, else why it is greyed; and
+        #: the range it declares, hidden while it is greyed
         self._notes: dict[str, pn.pane.HTML] = {}
+        self._ranges: dict[str, pn.pane.HTML] = {}
         #: what the last Run refused, by setting, and in the sweep row: each said under its
         #: place until that place is edited, the form cleared or loaded, or a Run queues
         self._refused: dict[str, str] = {}
@@ -1823,24 +1825,25 @@ class Lab:
 
     def _draw_form(self) -> None:
         self._controls.clear(); self._labels.clear(); self._notes.clear(); self._folds.clear()
-        self._group_notes.clear()
+        self._group_notes.clear(); self._ranges.clear()
         self._refused, self._sweep_refused = {}, ""
         groups: dict[str, list[Any]] = {}
-        blocks: dict[str, list[Any]] = {}       # the row fields, full width under the grid
+        blocks: dict[str, list[Any]] = {}       # the tables, full width under the grid
         for f in self.form.fields:
             cells = groups.setdefault(f["group"], [])
-            if f.get("rows") or f.get("element_fields"):
-                blocks.setdefault(f["group"], []).append(self._rows_block(f))
+            if f.get("element_fields"):
+                blocks.setdefault(f["group"], []).append(self._table_block(f))
             else:
                 cells.extend(self._field_cells(f))
         sections = []
         for g, cells in groups.items():
             note = _html("", style=_DIM)
             self._group_notes[g] = note
-            grid = ([pn.GridBox(*cells, ncols=6, stylesheets=[skin.FORM_GRID],
+            grid = ([pn.GridBox(*cells, ncols=4, stylesheets=[skin.FORM_GRID],
                                 sizing_mode="stretch_width")] if cells else [])
             body = pn.Column(*grid, *blocks.get(g, []), sizing_mode="stretch_width", margin=0)
             head: Any = _h2(g)
+            head.margin = (2, 5, 2, 0)      # over the labels, whose cells carry no margin
             if all(f.get("folded") for f in self.form.fields if f["group"] == g):
                 body.visible = g in self._unfolded
                 head = pn.widgets.Toggle(label=f"{'▾' if body.visible else '▸'} {g}",
@@ -1893,35 +1896,41 @@ class Lab:
             finally:
                 self._filling = False
 
-    def _rows_block(self, f: dict[str, Any]) -> Any:
-        """A row field: its label, then its rows (a box per item, :class:`_Rows`; a table for a
-        list of rows, :class:`_Table`), then its note."""
+    def _table_block(self, f: dict[str, Any]) -> Any:
+        """A list of rows (:class:`_Table`): its label, then the table, whose columns take the
+        form's width, then its note."""
         name = f["name"]
         label = _html("", margin=0)
         self._labels[name] = label
-        editor = (_Table(f, on_edit=lambda text, n=name: self._on_type(n, text),
-                         registered=lambda f=f: self.form.registered_rows(f))
-                  if f.get("element_fields") else
-                  _Rows(f, on_edit=lambda text, n=name: self._on_type(n, text)))
+        editor = _Table(f, on_edit=lambda text, n=name: self._on_type(n, text),
+                        registered=lambda f=f: self.form.registered_rows(f))
         editor.value = self.form.set.get(name, "")
         self._controls[name] = editor
         return pn.Column(label, editor.view, self._note(name), sizing_mode="stretch_width",
                          margin=(0, 0, 8, 0))
 
     def _field_cells(self, f: dict[str, Any]) -> list[Any]:
-        """A field as the THREE cells of a six-track grid: label, box with the range it declares
-        and its note under it, unit (or nothing). The cells go into the grid themselves rather
-        than into a row of their own, because a row is its own flex box and two rows share no
-        geometry -- which is what left the boxes 196px apart across the sections, measured
-        2026-10-05. Every cell is margin-free: the spacing is the grid's gaps, so the tracks are what they say they are."""
+        """A field as one row of the grid, its FOUR cells: label, box, unit (or nothing), and what
+        is said of it, the range it declares or its note. A list setting's box is its rows
+        (:class:`_Rows`) with its note under them, over the three tracks after its label. The
+        cells go into the grid themselves rather than into a row of their own, because a row is
+        its own flex box and two rows share no geometry -- which is what left the boxes 196px
+        apart across the sections, measured 2026-10-05. Every cell is margin-free: the spacing is
+        the grid's gaps, so the tracks are what they say they are."""
         name = f["name"]
         label = _html("", margin=0)
         self._labels[name] = label
+        if f.get("rows"):
+            editor = _Rows(f, on_edit=lambda text, n=name: self._on_type(n, text))
+            editor.value = self.form.set.get(name, "")
+            self._controls[name] = editor
+            return [label, pn.Column(editor.view, self._note(name), margin=0,
+                                     sizing_mode="stretch_width", styles=skin.FORM_SPAN)]
         options = self.form.options(f)
-        after: Any = pn.Spacer(height=0)             # the third track is never left unfilled
+        unit: Any = pn.Spacer(height=0)              # a track is never left unfilled
         if f.get("unit"):
-            after = _html(html.escape(f["unit"]), margin=0,
-                          style=f"{_MONO};font-size:11px;{_DIM};line-height:{skin.BOX_PX}px")
+            unit = _html(html.escape(f["unit"]), margin=0,
+                         style=f"{_MONO};font-size:11px;{_DIM};{skin.BESIDE}")
         if options is None:
             control = _widget(pn.widgets.TextInput, margin=0, sizing_mode="stretch_width",
                               placeholder=self.form.shown_default(f),
@@ -1933,15 +1942,16 @@ class Lab:
                               value=self.form.set.get(name, ""))
             control.param.watch(lambda e, n=name: self._on_pick(n, e.new), "value")
         self._controls[name] = control
-        # the range under the box, not beside the unit: units of 11 characters already fill the
-        # 48 px unit track, and one with its range ran to 19 (two projects, 2026-11-19)
-        under = [_html(html.escape(interval(f)), margin=0, style=f"{_MONO};font-size:11px;{_DIM}")
-                 ] if interval(f) else []
-        return [label, pn.Column(control, *under, self._note(name), margin=0,
-                                 sizing_mode="stretch_width"), after]
+        said = []
+        if interval(f):
+            self._ranges[name] = _html(html.escape(interval(f)), margin=0,
+                                       style=f"{_MONO};font-size:11px;{_DIM};{skin.BESIDE}")
+            said.append(self._ranges[name])
+        return [label, control, unit, pn.Column(*said, self._note(name), margin=0,
+                                                sizing_mode="stretch_width")]
 
     def _note(self, name: str) -> pn.pane.HTML:
-        """The line under a setting, hidden while it has nothing to say."""
+        """What the page says of a setting, greyed or refused; hidden while it is neither."""
         note = _html("", margin=0, visible=False)
         self._notes[name] = note
         return note
@@ -1964,9 +1974,11 @@ class Lab:
                             f"{html.escape(f['label'])}</span>")      # the unit sits by the box
             refused = self._refused.get(name, "")
             note = self._notes[name]
-            note.object = (f"<span style='{_RED if refused else _DIM};font-size:12px'>"
-                           f"{html.escape(refused or reason)}</span>")
+            note.object = (f"<span style='{_RED if refused else _DIM};font-size:12px;"
+                           f"{skin.BESIDE}'>{html.escape(refused or reason)}</span>")
             note.visible = bool(refused or reason)
+            if name in self._ranges:                # greyed: why, in the place of its range
+                self._ranges[name].visible = not off
             changed[f["group"]] = changed.get(f["group"], 0) + (name in self.form.set)
         for g, note in self._group_notes.items():
             total = sum(1 for f in self.form.fields if f["group"] == g)

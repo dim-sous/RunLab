@@ -109,7 +109,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "form.code_default": (), "form.replaced": ("value", "run"), "form.default": ("value",), "form.add_row": ("name",),
     "form.range": ("low", "high"),
     "form.group_changed": ("changed", "total"), "form.group_defaults": ("total",),
-    "form.sweep_axis": ("setting",), "form.gated": ("setting", "other", "wanted", "value"),
+    "form.sweep_axis": (), "form.gated": ("other", "wanted"),
     "form.set": ("n",), "form.taken.one": ("settings",), "form.taken.many": ("settings",),
     "form.sweep_repeats": (), "form.some_rungs": ("setting",),
     "form.overwrites.one": ("names",), "form.overwrites.many": ("names",),
