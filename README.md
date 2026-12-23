@@ -34,7 +34,8 @@ A project installs RunLab the way it installs numpy. It uses only what
   part's `tracker.noise_axes`) and offers each value the listed runs hold, to pick; a setting
   a run's file did not hold reads at its default, there and in the compare table.
 - **Re-fly.** A saved run is flown again from its own settings and seed, to check that it comes
-  back the same.
+  back the same. Every run that can be read offers it, beside use, note and delete; a run that
+  cannot be read offers delete alone, its other actions greyed and the reason under its name.
 - **A check.** `check_project` runs as one test in the project's own suite and tells it whether
   its pieces plug in.
 

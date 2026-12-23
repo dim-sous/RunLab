@@ -31,8 +31,11 @@ class RunList(JSComponent):
     click on a readable row. A click on ``use`` or ``✕`` reaches :attr:`on_use` /
     :attr:`on_delete` with the run's name as a MESSAGE, not a parameter, so the same run asked
     twice reaches it twice. ``note`` (1.22) opens a one-line box under the name holding the run's
-    note: Enter sends what it holds to :attr:`on_note`, Escape shuts it; what is typed outlives a
-    redraw of the list while the box is open."""
+    note: Enter sends what it holds to :attr:`on_note`; Escape, ``note`` again or a press outside
+    the box (1.28) shuts it, its words not kept; what is typed outlives a redraw of the list
+    while the box is open. Every run carries every action (1.28), as its ``actions`` give them
+    (:data:`lab.state.ACTIONS`): one it cannot take is greyed, and why is written under its
+    name; a row is ticked by a click only where ``show`` can be taken."""
 
     rows = param.List(default=[], item_type=dict)
     shown = param.List(default=[], item_type=str)
@@ -45,8 +48,8 @@ class RunList(JSComponent):
     on_use: Optional[Callable[[str], None]] = None
     #: Enter in a run's note box (1.22): the run's name and what the box holds.
     on_note: Optional[Callable[[str, str], None]] = None
-    #: A click on ``re-fly`` (from 1.12), offered on a readable run whose file departs from what
-    #: its piece reads now: the run's name, as a message.
+    #: A click on ``re-fly`` (from 1.12; on every run that can be read from 1.28, a run that
+    #: matches its piece's code flown again as a check): the run's name, as a message.
     on_refly: Optional[Callable[[str], None]] = None
     on_delete: Optional[Callable[[str], None]] = None
 
@@ -86,21 +89,25 @@ class RunList(JSComponent):
               else if (e.key === 'Escape') { editing = null; draw(); } });
             main.append(typing);
           }
-          row.append(dot, main);
-          if (!r.stale) {
-            const write = el('button', 'act write', model.words.note);
-            write.addEventListener('click', e => {
-              e.stopPropagation(); editing = r.name; draft = r.note || ''; draw(); });
-            row.append(write, action('use', model.words.use, { use: r.name }));
-            if ((r.notes || []).length && model.words.refly)
-              main.append(action('refly', model.words.refly, { refly: r.name }));
-            row.addEventListener('click', () => {
-              const s = model.shown.slice(); const i = s.indexOf(r.name);
-              if (i >= 0) s.splice(i, 1); else s.push(r.name);
-              model.shown = s; });
-          } else {
-            row.append(el('span', ''), el('span', ''));
-          }
+          // every action on every run, as the run table gives it: greyed where it cannot act,
+          // and why written once under the name (1.28)
+          const acts = r.actions || {};
+          const off = (button, name) => { if (acts[name]) { button.disabled = true;
+            button.classList.add('off'); } return button; };
+          const write = off(el('button', 'act write', model.words.note), 'note');
+          write.addEventListener('click', e => {
+            e.stopPropagation(); if (write.disabled) return;
+            if (editing === r.name) editing = null; else { editing = r.name; draft = r.note || ''; }
+            draw(); });
+          const use = off(action('use', model.words.use, { use: r.name }), 'use');
+          main.append(off(action('refly', model.words.refly, { refly: r.name }), 'refly'));
+          for (const why of [...new Set(Object.values(acts).filter(w => w))])
+            main.append(el('div', 'why', why));
+          row.append(dot, main, write, use);
+          if (!acts.show) row.addEventListener('click', () => {
+            const s = model.shown.slice(); const i = s.indexOf(r.name);
+            if (i >= 0) s.splice(i, 1); else s.push(r.name);
+            model.shown = s; });
           const del = action('del', model.words.delete, { delete: r.name });
           del.setAttribute('aria-label', model.words.delete_label.split('{name}').join(r.name));
           row.append(del);
@@ -108,6 +115,14 @@ class RunList(JSComponent):
         }
         if (typing) typing.focus();
       };
+      // a press outside the open note box shuts it, its words not kept (1.28); a press on a
+      // note button is that button's own to answer
+      document.addEventListener('mousedown', e => {
+        if (editing === null) return;
+        const path = e.composedPath();
+        if (path.some(n => n.classList && (n.classList.contains('notebox')
+                                           || n.classList.contains('write')))) return;
+        editing = null; draw(); });
       for (const p of ['rows', 'shown', 'empty']) model.on(p, draw);
       draw();
       return root;

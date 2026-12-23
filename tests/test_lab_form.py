@@ -41,7 +41,7 @@ def lag() -> dict:
 
 def _runs(*names: str) -> list[dict]:
     return [{"piece": "wave", "name": n, "config": {}, "values": {}, "defaulted": [],
-             "provenance": {}, "stale": ""} for n in names]
+             "provenance": {}, "stale": "", "actions": state.actions("")} for n in names]
 
 
 # --- the form ------------------------------------------------------------------------------
@@ -391,20 +391,26 @@ def test_a_chart_takes_the_first_group_a_run_names_for_it() -> None:
 
 def test_a_rail_row_is_the_runs_name_why_it_cannot_be_read_and_how_its_file_differs() -> None:
     """RCWS's row: the name alone, a stale run's reason under it, and under a run that can be
-    shown a line per difference; what sets a run apart is the compare table's to say."""
+    shown a line per difference; what sets a run apart is the compare table's to say. Every run
+    carries every action (1.28): a run that cannot be read takes delete alone, and says why."""
+    stale = "is a 'lag' record in the wave folder"
     runs = [{"piece": "wave", "name": "a", "config": {"amplitude": 5.0},
              "provenance": {"date": "2026-10-04T18:02:11+00:00", "git_sha": "0ff4c32abc",
                             "git_dirty": True},
-             "stale": "", "notes": [], "note": "louder, to hear the noise"},
+             "stale": "", "notes": [], "note": "louder, to hear the noise",
+             "actions": state.actions("")},
             {"piece": "wave", "name": "c", "config": {}, "provenance": {},
-             "stale": "", "notes": ["predates the field y"]},
+             "stale": "", "notes": ["predates the field y"], "actions": state.actions("")},
             {"piece": "wave", "name": "d", "config": {}, "provenance": {},
-             "stale": "is a 'lag' record in the wave folder", "notes": []}]
+             "stale": stale, "notes": [], "actions": state.actions(stale)}]
+    can = dict.fromkeys(state.ACTIONS, "")
+    cannot = {**dict.fromkeys(state.ACTIONS, say("runs.cannot_read")), "delete": ""}
     assert view.run_rows(runs) == [
-        {"name": "a", "stale": "", "notes": [], "note": "louder, to hear the noise", "value": ""},
-        {"name": "c", "stale": "", "notes": ["predates the field y"], "note": "", "value": ""},
-        {"name": "d", "stale": "is a 'lag' record in the wave folder", "notes": [], "note": "",
-         "value": ""}]
+        {"name": "a", "stale": "", "notes": [], "note": "louder, to hear the noise", "value": "",
+         "actions": can},
+        {"name": "c", "stale": "", "notes": ["predates the field y"], "note": "", "value": "",
+         "actions": can},
+        {"name": "d", "stale": stale, "notes": [], "note": "", "value": "", "actions": cannot}]
     assert view.when(runs[0]) == "2026-10-04 18:02 · 0ff4c32" and view.when(runs[1]) == ""
     assert view.text(None) == "—" and view.text(0.123456) == "0.1235" and view.text(True) == "true"
 
@@ -420,7 +426,8 @@ def _run(name: str, numbers: dict, config: dict, panels=("u", "y"), specs=None) 
     return {"piece": "wave", "name": name, "config": config, "values": config, "defaulted": [],
             "numbers": numbers,
             "panels": list(panels), "number_specs": list(specs if specs is not None else _SPECS),
-            "provenance": {}, "stale": "", "mtime": 0.0, "path": f"{name}.json"}
+            "provenance": {}, "stale": "", "mtime": 0.0, "path": f"{name}.json",
+            "actions": state.actions("")}
 
 
 def test_the_chart_list_is_the_panels_the_shown_runs_declare_in_their_own_order() -> None:

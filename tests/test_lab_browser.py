@@ -735,10 +735,48 @@ def test_a_note_is_written_from_its_runs_row_shown_compared_and_found(tmp_path) 
 
         row.hover()
         row.locator("button.write").click()
+        box.fill("not kept")
+        row.locator("button.write").click()
+        box.wait_for(state="detached")
+        row.hover()
+        row.locator("button.write").click()
+        box.fill("not kept either")
+        page.locator(".run", has_text="second").first.click(position={"x": 4, "y": 4})
+        box.wait_for(state="detached")
+        assert note.read_text(encoding="utf-8") == "louder, to hear the noise\n", \
+            "note again, or a press outside, shuts the box (1.28), its words not kept"
+
+        row.hover()
+        row.locator("button.write").click()
         box.fill("")
         box.press("Enter")
         page.locator(".remark").wait_for(state="detached")
         settled(lambda: not note.exists(), lambda: "the note file is left")
+        assert not errors, errors
+
+
+def test_every_run_carries_every_action_and_one_it_cannot_take_is_greyed_with_why(
+        tmp_path) -> None:
+    """1.28 driven: a run whose file matches its piece's code carries re-fly too; a file that
+    cannot be read carries note, use and re-fly greyed, says why under its name, and takes
+    delete; a click on its row ticks nothing."""
+    (tmp_path / "results" / "wave").mkdir(parents=True)
+    (tmp_path / "results" / "wave" / "broken.json").write_text("{not a record")
+    with _served(tmp_path) as (page, errors, _root, _out_dir):
+        _shows(page, "3 on disk")
+        for name in ("first", "second"):
+            row = page.locator(".run", has_text=name).first
+            assert row.locator("button.act").all_text_contents() == [
+                "re-fly", "Note", "Use", "✕"], name
+            assert row.locator("button.act[disabled]").count() == 0, name
+        broken = page.locator(".run", has_text="broken").first
+        assert broken.locator("button.act[disabled]").all_text_contents() == [
+            "re-fly", "Note", "Use"]
+        assert broken.locator("button.del:not([disabled])").count() == 1
+        broken.locator(".why", has_text="it cannot be read").wait_for()
+        broken.click()
+        page.wait_for_timeout(800)
+        assert "shown" not in (broken.get_attribute("class") or "")
         assert not errors, errors
 
 

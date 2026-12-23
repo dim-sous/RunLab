@@ -48,7 +48,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "runs.pick": (),
     "runs.sort": (), "runs.sort_newest": (), "runs.sort_name": (), "runs.highest": (),
     "runs.lowest": (),
-    "runs.use": (), "runs.refly": (), "runs.delete": (), "runs.delete_label": ("name",),
+    "runs.use": (), "runs.refly": (), "runs.cannot_read": (), "runs.delete": (), "runs.delete_label": ("name",),
     "runs.note": (), "runs.note_label": ("name",),
     "runs.stale.piece": ("held", "piece"),
     "runs.stale.predates.one": ("fields",), "runs.stale.predates.many": ("fields",),

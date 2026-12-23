@@ -36,6 +36,20 @@ def test_a_run_whose_file_lacks_a_field_is_made_whole_by_flying_it_again(saved) 
     assert wave.Record.load(saved).y.shape == (40,), "it reads whole"
 
 
+def test_a_run_that_matches_its_pieces_code_is_flown_again_as_a_check(saved) -> None:
+    """1.28: re-fly is on every run that can be read. On one whose file lacks nothing it is a
+    check: every value comes back the same, nothing is added, and the re-flight is written
+    under its provenance, naming no field and no setting."""
+    whole = json.loads(saved.read_text())
+    found = refly(saved)
+    assert found.matches and found.fields == () and found.settings == ()
+    back = json.loads(saved.read_text())
+    [filled] = back["provenance"]["filled"]
+    assert filled["fields"] == [] and filled["settings"] == []
+    assert {k: v for k, v in back.items() if k != "provenance"} == {
+        k: v for k, v in whole.items() if k != "provenance"}, "every value as it was"
+
+
 def test_a_run_whose_values_no_longer_come_back_is_left_as_it_is_and_the_difference_said(
         saved, capsys) -> None:
     held = json.loads(saved.read_text())
