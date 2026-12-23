@@ -52,11 +52,13 @@ def size(n: int) -> str:
 def run_rows(runs: list[dict[str, Any]], by: str = "") -> list[dict[str, Any]]:
     """One row per run: its name, why it cannot be read -- empty for a readable run -- a line
     for each way its file departs from what its piece reads now, and the note written on it
-    (1.22; empty for none). What sets a run apart is the compare table's to say, not the row's
-    (RCWS ``view.run_rows``); but for ``value``, the number ``by`` names when the list is sorted
-    by it (:func:`ordered`, 1.21), else empty."""
+    (1.22; empty for none), and its ``actions`` (:data:`state.ACTIONS`, 1.28). What sets a run
+    apart is the compare table's to say, not the row's (RCWS ``view.run_rows``); but for
+    ``value``, the number ``by`` names when the list is sorted by it (:func:`ordered`, 1.21),
+    else empty."""
     valued = by in _numbers_of(runs)
     return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],
+             "actions": r["actions"],
              "note": r.get("note", ""), "value": text((r.get("numbers") or {}).get(by)) if valued else ""}
             for r in runs]
 

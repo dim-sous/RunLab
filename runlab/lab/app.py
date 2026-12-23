@@ -815,7 +815,7 @@ class Lab:
         where = say_n("header.where", n, folder=f"{self.out_dir}/{self.piece['name']}")
         self.where.object = (f"<span style='{_MONO};font-size:12px;{_DIM}'>"
                              f"{html.escape(where)}</span>")
-        readable = [r for r in self.runs() if not r["stale"]]
+        readable = [r for r in self.runs() if not r["actions"]["show"]]
         names = {r["name"] for r in readable}
         kept = [name for name in self.shown if name in names]
         if not kept and readable:
@@ -932,14 +932,14 @@ class Lab:
     def _on_shown(self, names: list[str]) -> None:
         if names == self.shown:
             return
-        readable = {r["name"] for r in self.runs() if not r["stale"]}
+        readable = {r["name"] for r in self.runs() if not r["actions"]["show"]}
         self.shown = [n for n in names if n in readable]
         self.render()
 
     def tick_listed(self) -> None:
         """Tick every run the filter lists that can be read, in the order listed."""
         for r in self._listed():
-            if not r["stale"] and r["name"] not in self.shown:
+            if not r["actions"]["show"] and r["name"] not in self.shown:
                 self.shown.append(r["name"])
         self.render()
 
@@ -1076,7 +1076,7 @@ class Lab:
     def _newest_drawable(self) -> list[dict[str, Any]]:
         """The newest run that can be read, as :meth:`_drawable` gives it; none for a piece
         without one."""
-        newest = next((run for run in self.runs() if not run["stale"]), None)
+        newest = next((run for run in self.runs() if not run["actions"]["show"]), None)
         return [] if newest is None else [self._drawable(newest)]
 
     def _draw_tabs(self) -> None:
@@ -1877,7 +1877,7 @@ class Lab:
         carried = {p["name"]: p.get("provides", ()) for p in self.pieces}
         saved: dict[str, list[str]] = {}
         for r in self.records:
-            if not r["stale"]:
+            if not r["actions"]["show"]:
                 for key in (r["piece"], *carried.get(r["piece"], ())):
                     saved.setdefault(key, []).append(
                         f"{self.out_dir}/{r['piece']}/{r['name']}.json")

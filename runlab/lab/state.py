@@ -26,10 +26,14 @@ from .words import say, say_n
 #: ``config``: the settings as the file saved them, which ``use`` puts in the form. ``values``:
 #: every setting as the run applied it (:func:`record.config.listed_settings`), the one answer
 #: the page shows, compares and filters by; ``defaulted``: the settings the file did not hold,
-#: read at their defaults (1.27).
+#: read at their defaults (1.27). ``actions``: each of :data:`ACTIONS` and the words why the
+#: run cannot take it, empty where it can (1.28).
 RECORD_KEYS = ("piece", "name", "path", "mtime", "panels", "panel_groups", "number_specs",
                "numbers", "config", "values", "defaulted", "provenance", "stale", "notes",
-               "files", "note")
+               "files", "note", "actions")
+#: What a person can do to a run (1.28): tick it shown (and pick it in a setting that names a
+#: saved run), put its settings in the form, write its note, fly it again, delete its file.
+ACTIONS = ("show", "use", "note", "refly", "delete")
 _CACHE: dict[str, tuple[tuple[float, int], dict[str, Any]]] = {}
 
 
@@ -93,7 +97,7 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
         raw, header = read_file(path)                 # the authority on what a record is
     except ValueError as exc:
         row["stale"] = str(exc)
-        return row
+        return {**row, "actions": actions(row["stale"])}
     panels, panel_words = _panels(header.get(PANELS_KEY))
     specs, spec_words = _number_specs(header.get(NUMBER_SPECS_KEY))
     row.update({
@@ -109,7 +113,15 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
         "stale": "; ".join(w for w in (_stale(piece, raw), panel_words, spec_words) if w),
         "notes": _notes(piece, raw),
     })
-    return row
+    return {**row, "actions": actions(row["stale"])}
+
+
+def actions(stale: str) -> dict[str, str]:
+    """Each of :data:`ACTIONS` and why a run whose staleness is ``stale`` cannot take it (empty
+    where it can): every action but delete reads the run's file, so a run that cannot be read
+    takes delete alone (1.28)."""
+    why = say("runs.cannot_read") if stale else ""
+    return {a: "" if a == "delete" else why for a in ACTIONS}
 
 
 def _settings(piece: str, held: Any) -> dict[str, Any]:

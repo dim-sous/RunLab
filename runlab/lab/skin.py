@@ -231,6 +231,7 @@ LIST = f"""
 .run:hover .act, .act:focus-visible {{ visibility: visible; }}
 .act:hover {{ color: {INK}; border-color: {INK3}; }}
 .act.del:hover {{ color: {SIGNAL}; border-color: {SIGNAL}; }}
+.act.off, .act.off:hover {{ color: {INK3}; border-color: {LINE}; cursor: default; }}
 .empty {{ font-size: 13px; color: {INK3}; padding: 10px 12px; }}
 """
 
