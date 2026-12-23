@@ -45,6 +45,7 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "runs.unknown_many": ("name", "names"), "runs.number_in": ("condition", "unit"),
     "runs.a_number": ("condition",), "runs.choice_fits": ("condition", "choices"),
     "runs.choice_none": ("condition", "choices"), "runs.none_meets": ("condition", "held"),
+    "runs.none_meets_all": (), "runs.not_condition": ("words",),
     "runs.pick": (),
     "runs.sort": (), "runs.sort_newest": (), "runs.sort_name": (), "runs.highest": (),
     "runs.lowest": (),

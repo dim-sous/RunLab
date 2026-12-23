@@ -1075,9 +1075,10 @@ def test_the_constants_a_run_used_are_compared_too(lag_runs) -> None:
     assert terms.index("Peak of y") < terms.index("Constants"), "numbers first, constants last"
 
 
-def test_the_filter_lists_the_runs_holding_every_word_and_all_and_none_tick_them(two_runs) -> None:
+def test_the_filter_lists_the_runs_meeting_its_conditions_and_all_and_none_tick_them(
+        two_runs) -> None:
     lab, *_ = _lab(two_runs)
-    lab.run_filter.value_input = "fir"
+    lab.run_filter.value_input = "amplitude = 1"
     assert _names(lab) == ["first"] and "1 listed" in lab.runs_count.object
     lab.tick_listed()
     assert lab.shown == ["second", "first"]
@@ -1085,12 +1086,12 @@ def test_the_filter_lists_the_runs_holding_every_word_and_all_and_none_tick_them
     assert lab.shown == ["second"], "a run the filter does not list keeps its tick"
 
 
-def test_a_note_written_from_a_runs_row_is_kept_on_one_line_and_found_by_the_filter(
+def test_a_note_written_from_a_runs_row_is_kept_on_one_line_and_not_searched(
         two_runs) -> None:
     """Enter sends the box's words (1.22): kept beside the run file on one line, its line breaks
-    read as spaces; shown under the run's name and first in the compare table; found by the
-    filter; an empty box takes the note away. The run file is untouched, so the run keeps its
-    place."""
+    read as spaces; shown under the run's name and first in the compare table; an empty box
+    takes the note away. The run file is untouched, so the run keeps its place. The filter does
+    not search it (1.29): a word typed there is refused as no condition."""
     root, out_dir = two_runs
     folder = Path(root) / out_dir / "wave"
     before = (folder / "first.json").stat().st_mtime_ns
@@ -1105,8 +1106,9 @@ def test_a_note_written_from_a_runs_row_is_kept_on_one_line_and_found_by_the_fil
     assert _names(lab) == ["second", "first"] and row()["note"] == "louder, to hear the noise"
     _tick(lab, "first")
     assert lab.compare_table.rows[0]["values"] == ["—", "louder, to hear the noise"]
-    lab.run_filter.value_input = "fir noise"
-    assert _names(lab) == ["first"], "each word in the name or in the note"
+    lab.run_filter.value_input = "noise"
+    assert _names(lab) == [] and lab.run_list.empty == (
+        "noise: not a condition; write a setting or a number, then = and a value")
     lab.run_filter.value_input = ""
     lab.run_list._handle_msg({"note": "first", "text": "   "})
     assert not (folder / "first.note.txt").exists() and row()["note"] == ""

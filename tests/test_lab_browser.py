@@ -697,10 +697,10 @@ _FIRST_ROW = """() => {
 }"""
 
 
-def test_a_note_is_written_from_its_runs_row_shown_compared_and_found(tmp_path) -> None:
+def test_a_note_is_written_from_its_runs_row_shown_and_compared_not_searched(tmp_path) -> None:
     """1.22: Note opens a box under the run's name; Enter keeps its words beside the run file,
-    shown under the name and first in the compare table, and the filter finds them; Escape
-    leaves the note as it was; an empty box takes it away, and its file goes."""
+    shown under the name and first in the compare table, and not searched by the filter
+    (1.29); Escape leaves the note as it was; an empty box takes it away, and its file goes."""
     with _served(tmp_path, "?shown=first,second") as (page, errors, root, out_dir):
         note = Path(root) / out_dir / "wave" / "first.note.txt"
         row = page.locator(".run", has_text="first").first
@@ -719,8 +719,8 @@ def test_a_note_is_written_from_its_runs_row_shown_compared_and_found(tmp_path) 
         assert page.evaluate(_FIRST_ROW) == ["Note", "louder, to hear the noise", "—"], \
             "first in the compare table, an em dash for the run with none"
         page.get_by_placeholder("Filter runs").fill("noise")
-        _shows(page, "1 listed")
-        assert page.locator(".run").count() == 1
+        page.get_by_text("noise: not a condition").wait_for()
+        assert page.locator(".run").count() == 0
         page.get_by_placeholder("Filter runs").fill("")
         page.locator(".run", has_text="second").wait_for()
 
@@ -852,7 +852,7 @@ def test_a_typed_condition_filters_the_runs_and_the_menu_sorts_them(tmp_path) ->
     first, each row showing it, and the button turns the order."""
     with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
         box = page.locator('input[placeholder^="Filter runs"]')
-        assert box.get_attribute("placeholder") == "Filter runs · or duty >= 0.5"
+        assert box.get_attribute("placeholder") == "Filter runs · duty >= 0.5"
         box.press_sequentially("amplitude >= 2")
         _shows(page, "1 listed")
         assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
