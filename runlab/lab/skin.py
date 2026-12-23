@@ -77,20 +77,28 @@ label {{ font-size: 12.5px; color: {INK2}; }}
 #: A control holding a value away from its default.
 CHANGED = f".bk-input {{ border-left: 2px solid {ACCENT}; background: {PAPER}; }}"
 
-#: The form's tracks: label, box, unit, twice across. Every section's grid is given these same
-#: fixed widths, so a box in RUN sits under a box in ESTIMATOR -- tracks that size to content
-#: line up only within one grid.
-LABEL_PX, CONTROL_PX, UNIT_PX = 170, 150, 48
+#: The form's tracks, one setting a row: its label, its box, its unit, and what is said of it (its
+#: range, or why it is greyed or refused), which takes the width left. Every section's grid is
+#: given these same widths, so a box in RUN sits under a box in ESTIMATOR -- tracks that size to
+#: content line up only within one grid. Until 1.30 two settings shared a row: a line under one
+#: box, or a unit wrapped in its 48 px, left a hole beside the other (the developer, 2026-12-23).
+#: The unit's track holds the longest unit of the projects, 11 characters.
+LABEL_PX, CONTROL_PX, UNIT_PX, SAID_PX = 220, 200, 84, 180
 #: The form's grid. The cells carry no margin of their own (the gaps are the grid's), and sit at
-#: the top of their row: a box has a line under it when it is refused or greyed, and centred,
-#: its label sat beside that line and the other box of its row dropped (2b review, 2026-11-14).
-#: A label and a unit centre themselves in a band :data:`BOX_PX` tall instead. `!important`
-#: because the GridBox sets `grid-template-columns` itself from its `ncols`.
+#: the top of their row: what is said of a setting can take several lines, and centred, its label
+#: and box dropped to the middle of them. The first line of each stands in a band :data:`BOX_PX`
+#: tall instead, beside the box (:data:`BESIDE`). `!important` because the GridBox sets
+#: `grid-template-columns` itself from its `ncols`.
 FORM_GRID = f"""
-:host {{ grid-template-columns: repeat(2, {LABEL_PX}px {CONTROL_PX}px {UNIT_PX}px) !important;
-         align-items: start; column-gap: 8px; row-gap: 4px; }}
+:host {{ grid-template-columns: {LABEL_PX}px {CONTROL_PX}px {UNIT_PX}px
+                                minmax({SAID_PX}px, 1fr) !important;
+         align-items: start; column-gap: 12px; row-gap: 6px; }}
 :host > * {{ align-self: start !important; }}
 """
+#: A line of words beside a box: its first line centred on the box, the next ones close under it.
+BESIDE = f"display:block;line-height:16px;padding-top:{(BOX_PX - 16) // 2}px"
+#: A setting that is a list: its rows stand beside its label, over the three tracks left.
+FORM_SPAN = {"grid-column": "2 / -1"}
 
 #: The words column's width, in per cent of the box the table scrolls in (``cqw`` -- of the box,
 #: not of the table, so it holds when the table is wider than the box); the runs' columns share
@@ -343,7 +351,7 @@ LEFT = {**PANE, "border-right": f"1px solid {LINE}"}
 RUNS = {"max-height": "40vh", "overflow-y": "auto", "border-radius": "6px"}
 CARD = {"background": PAPER, "border-radius": "6px", "padding": "10px 16px 8px",
         "margin-bottom": "12px"}
-DRAWER_PX = 840           # two columns of label · box · unit, measured 2026-10-05
+DRAWER_PX = 840
 DRAWER = {"position": "fixed", "top": f"{HEADER_PX}px", "right": "0",
           "height": f"calc(100vh - {HEADER_PX}px)", "max-width": "100%", "background": PAPER,
           "border-left": f"1px solid {LINE}", "box-shadow": "-16px 0 40px rgba(0,0,0,.10)",
@@ -351,7 +359,8 @@ DRAWER = {"position": "fixed", "top": f"{HEADER_PX}px", "right": "0",
 DRAWER_HEAD = {"padding": "8px 20px", "border-bottom": f"1px solid {LINE}"}
 #: The body takes what the head and foot leave, and scrolls; the drawer's own height comes from
 #: its top and bottom being pinned.
-DRAWER_BODY = {"padding": "4px 20px 16px", "overflow": "auto", "flex": "1 1 auto",
+#: Its left is the head's and the foot's 20 px and their words' own 5 px margin.
+DRAWER_BODY = {"padding": "4px 20px 16px 25px", "overflow": "auto", "flex": "1 1 auto",
                "min-height": "0"}
 DRAWER_FOOT = {"padding": "10px 20px 12px", "border-top": f"1px solid {LINE}", "background": PAPER}
 #: Runs in progress, along the bottom: its bar, and the list it opens on.

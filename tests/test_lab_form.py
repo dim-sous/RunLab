@@ -57,8 +57,7 @@ def test_a_gate_that_shuts_takes_the_value_behind_it_back_with_the_reason(piece)
     assert form.type_or_pick("shape", "sine") == ["duty"]
     assert form.set == {}
     w, gate = form.label("duty"), form.label("shape")
-    off, words = form.state_of(form.by_name["duty"])
-    assert off and words == f"{w} applies only when {gate} is square; it is sine"
+    assert form.state_of(form.by_name["duty"]) == (True, f"Only when {gate} is square")
     # taken back, and SAID: a typed value that vanishes silently is one the run would ignore
     assert form.note() == (f"0 set — {w} taken back: the run would ignore it", True)
 
@@ -82,9 +81,8 @@ def test_the_sweep_axis_is_swept_once_and_not_also_set(piece) -> None:
     form.type_or_pick("amplitude", "10")
     form.type_or_pick("samples", "20")
     assert form.sweep("amplitude", "1,5") == ["amplitude"]
-    label = form.by_name["amplitude"]["label"]
     assert form.state_of(form.by_name["amplitude"]) == (
-        True, f"{label} is the sweep axis; its values come from the sweep row")
+        True, "The sweep axis; its values come from the sweep row")
     assert form.launch_words() == (["samples=20"], ["amplitude=1,5"])
     assert form.sweep("amplitude", "") == [] and form.swept() == ""
     assert form.launch_words() == (["samples=20"], [])

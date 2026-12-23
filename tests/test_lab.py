@@ -517,11 +517,11 @@ def test_a_greyed_setting_says_why_under_it(two_runs) -> None:
     lab = _lab(root, out_dir, jobs.Queue(at_once=1, start=lambda run: Process()))
     lab.open_drawer()
     assert lab._controls["duty"].disabled
-    assert _note(lab, "duty") == "Duty applies only when Shape is square; it is sine"
+    assert _note(lab, "duty") == "Only when Shape is square"
     lab._on_pick("shape", "square")
     assert not lab._controls["duty"].disabled and _note(lab, "duty") == ""
     lab._on_sweep(field="frequency", values="1,2")
-    assert _note(lab, "frequency") == "f is the sweep axis; its values come from the sweep row"
+    assert _note(lab, "frequency") == "The sweep axis; its values come from the sweep row"
     assert _note(lab, "amplitude") == "", "an open setting says nothing"
 
 
@@ -606,7 +606,7 @@ def test_a_refusal_goes_with_clear_with_use_and_with_a_gate_that_shuts(two_runs)
     lab._run()
     assert _note(lab, "duty") == "Duty must be below 1, got 1"
     lab._on_pick("shape", "sine")
-    assert _note(lab, "duty") == "Duty applies only when Shape is square; it is sine"
+    assert _note(lab, "duty") == "Only when Shape is square"
 
 
 def test_a_refusal_in_a_folded_group_opens_it(two_runs) -> None:
