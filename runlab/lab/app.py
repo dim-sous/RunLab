@@ -524,18 +524,18 @@ def _tab(name: str, value: bool) -> pn.widgets.Toggle:
 
 
 def _tab_cell(toggle: pn.widgets.Toggle, note: str) -> pn.Column:
-    """A chart's toggle with its note under it: at least as wide as its name in the type the
-    toggles are set in, and growing with the others on its line until the line is full (RCWS:
-    cells as wide as the longest name left most of each line empty)."""
+    """A chart's toggle with its note under it, as wide as the wider of the two (from 1.31; they
+    grew until the line was full, and a group of one chart had a button as wide as the page: the
+    developer, 2026-12-23)."""
     said = ([_html(html.escape(note), style=f"{_DIM};font-size:11px", margin=(1, 0, 0, 6))]
             if note else [])
-    return pn.Column(toggle, *said, margin=(3, 3), width=_tab_width(toggle.label),
-                     sizing_mode="fixed", styles={"flex": "1 1 auto", "max-width": "none"})
+    return pn.Column(toggle, *said, margin=(3, 3), width=_tab_width(toggle.label, note),
+                     sizing_mode="fixed", styles={"flex": "0 1 auto"})
 
 
-def _tab_width(title: str) -> int:
-    """A chart toggle's cell's width: at least as wide as its title."""
-    return 22 + 8 * len(title)
+def _tab_width(title: str, note: str) -> int:
+    """A chart toggle's cell's width: its title in the toggles' type, or its note where wider."""
+    return max(22 + 8 * len(title), 12 + 6 * len(note))
 
 
 def _declared(record: Any) -> tuple[list[str], dict[str, str], dict[str, str], dict[str, str]]:
@@ -1109,10 +1109,9 @@ class Lab:
 
     def _build_tabs(self, rows: list[dict[str, Any]]) -> None:
         """The list's toggles, the index and each group's line, built and put on the page. Each
-        toggle as wide as its name with its note under it, growing with the others on its line
-        until the line is full; each group on lines of its own, its words in a column before it
-        (RCWS ``_build_tabs``, the developer's: groups flowing on from one another mixed on a
-        line)."""
+        toggle as wide as its name or the note under it; each group on lines of its own, its
+        words in a column before it (RCWS ``_build_tabs``, the developer's: groups flowing on
+        from one another mixed on a line)."""
         self._chart_toggles, self._chart_cells, self._lines, self._index_toggles = {}, {}, {}, {}
         cells: dict[str, list[Any]] = {}
         for group, in_group in view.grouped(rows):
@@ -1150,7 +1149,7 @@ class Lab:
             toggle = self._chart_toggles[row["name"]]
             if toggle.label != row["title"]:          # the same chart, titled by other runs
                 toggle.label = row["title"]
-                self._chart_cells[row["name"]].width = _tab_width(row["title"])
+                self._chart_cells[row["name"]].width = _tab_width(row["title"], row["sub"])
             toggle.value = row["open"]
         if self._index_toggles:
             shown = self._groups_on_show(rows)

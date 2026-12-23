@@ -882,6 +882,19 @@ def test_with_no_run_ticked_the_list_is_the_newest_runs_and_an_open_chart_stays_
     assert len(lab._chart_cells["bode-phase"].objects) == 1
 
 
+def test_a_chart_button_is_as_wide_as_its_name_or_its_note_and_does_not_grow(lag_runs) -> None:
+    """1.31, the developer, 2026-12-23: a group of one chart had a button as wide as the page."""
+    from runlab.lab.app import _tab_cell, _tab_width
+
+    lab, *_ = _lab(lag_runs, "lag")
+    for name, cell in lab._chart_cells.items():
+        assert cell.styles["flex"] == "0 1 auto"
+        assert cell.width == _tab_width(lab.toggles()[name].label, "")
+    assert _tab_width("NIS", "") < _tab_width("NIS", "1 of 3 runs") < _tab_width("Pendulum angle", "")
+    short = pn.widgets.Toggle(label="NIS")
+    assert _tab_cell(short, "1 of 3 runs").width == _tab_width("NIS", "1 of 3 runs")
+
+
 def test_a_piece_with_no_run_lists_no_chart_and_says_one_line(two_runs) -> None:
     """1.18, the developer, 2026-12-07, of "Tick a run to see what it can draw" over "Tick a run
     to see its charts": "not both of these lines are needed, remove one". A piece with no run to
