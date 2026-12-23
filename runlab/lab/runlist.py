@@ -179,11 +179,19 @@ class FilterBox(JSComponent):
     operator -- a list under it offers the ``suggestions`` (:func:`lab.view.filter_names`) whose
     name or label holds that word, in any case, at most :attr:`SHOWN`; a click, or Enter or Tab
     on the one ↓/↑ marks, puts the name in the word's place and a space after it. Escape shuts
-    the list."""
+    the list. Under the box (1.27), :attr:`pick_words` opens the ``picks``
+    (:func:`lab.view.pick_values`): each setting that differs among the listed runs, its values
+    and how many runs hold each; a click on one reaches :attr:`on_pick` with the setting's name
+    and the value as a condition types it, as a message."""
 
     value_input = param.String(default="")
     placeholder = param.String(default="")
     suggestions = param.List(default=[], item_type=dict)
+    picks = param.List(default=[], item_type=dict)
+    pick_words = param.String(default="")
+
+    #: A click on a value under the box: the setting's name and the value as typed.
+    on_pick: Optional[Callable[[str, str], None]] = None
 
     #: The most suggestions the list shows at once.
     SHOWN = 8
@@ -195,7 +203,29 @@ class FilterBox(JSComponent):
       const box = document.createElement('input'); box.type = 'text'; box.className = 'bk-input';
       box.spellcheck = false; box.autocomplete = 'off';
       const list = document.createElement('div'); list.className = 'suggest';
-      root.append(box, list);
+      const fold = document.createElement('button'); fold.type = 'button'; fold.className = 'fold';
+      const picks = document.createElement('div'); picks.className = 'picks';
+      let open = false;
+      const drawPicks = () => {
+        fold.textContent = (open ? '\u25be ' : '\u25b8 ') + model.pick_words;
+        fold.style.display = model.picks.length ? '' : 'none';
+        picks.replaceChildren();
+        picks.style.display = open && model.picks.length ? 'block' : 'none';
+        for (const p of model.picks) {
+          const row = document.createElement('div'); row.className = 'pickrow';
+          const label = document.createElement('span'); label.className = 'pl'; label.textContent = p.label;
+          row.append(label);
+          for (const v of p.values) {
+            const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'chip';
+            chip.textContent = v.shown + ' (' + v.count + ')';
+            chip.addEventListener('click', () => model.send_msg({ pick: p.name, typed: v.typed }));
+            row.append(chip);
+          }
+          picks.append(row);
+        }
+      };
+      fold.addEventListener('click', () => { open = !open; drawPicks(); });
+      root.append(box, list, fold, picks);
       let found = [], marked = 0;
       // the word at the caret, where a name goes: not after an operator (a value goes there)
       const word = () => {
@@ -243,7 +273,13 @@ class FilterBox(JSComponent):
       const sync = () => { if (box.value !== model.value_input) box.value = model.value_input; };
       const hint = () => { box.placeholder = model.placeholder; };
       model.on('value_input', sync); model.on('placeholder', hint);
-      sync(); hint(); shut();
+      model.on('picks', drawPicks); model.on('pick_words', drawPicks);
+      sync(); hint(); shut(); drawPicks();
       return root;
     }
     """
+
+    def _handle_msg(self, msg: Any) -> None:
+        if (isinstance(msg, dict) and isinstance(msg.get("pick"), str)
+                and isinstance(msg.get("typed"), str) and self.on_pick is not None):
+            self.on_pick(msg["pick"], msg["typed"])

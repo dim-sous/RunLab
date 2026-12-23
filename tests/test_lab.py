@@ -54,7 +54,11 @@ _ALLOWED = {# the declared project: its pieces, and its command and title -- wor
             "runlab.record.config": {"fields_of", "coerce_value", "as_text", "interval_ends",
                                      # a setting inside a part, by its dotted name: its
                                      # declaration, and a run's values spread out by such names (1.2)
-                                     "parameter_at", "flat"},
+                                     "parameter_at", "flat",
+                                     # a run's settings as it applied them, the one rule two
+                                     # values are one by, and the value of one it did not
+                                     # apply, shared with the figure layer (1.27)
+                                     "listed_settings", "same", "DOES_NOT_APPLY"},
             # and the note beside a run file, which the page writes, lists and deletes (1.22)
             "runlab.record.files": {"kept", "discard", "note_of"},
             # the folder a draw of some runs writes into, where a card's Save writes too

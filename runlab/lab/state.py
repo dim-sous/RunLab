@@ -15,7 +15,7 @@ from typing import Any
 from runlab.project import get_component, piece_names
 from runlab.record import (COMPONENT_KEY, FILES_KEY, NUMBER_SPECS_KEY, PANEL_GROUPS_KEY,
                              PANELS_KEY, differences, read_file)
-from runlab.record.config import fields_of, flat
+from runlab.record.config import fields_of, flat, listed_settings
 from runlab.record.files import kept, note_of
 
 from .words import say, say_n
@@ -23,8 +23,13 @@ from .words import say, say_n
 #: The keys every listed record carries, and nothing else. ``stale``: why it cannot be shown,
 #: empty for one that can. ``notes``: a line for each way a file that can be shown departs
 #: from what its piece reads now. ``note``: the note written on the run (1.22), empty for none.
+#: ``config``: the settings as the file saved them, which ``use`` puts in the form. ``values``:
+#: every setting as the run applied it (:func:`record.config.listed_settings`), the one answer
+#: the page shows, compares and filters by; ``defaulted``: the settings the file did not hold,
+#: read at their defaults (1.27).
 RECORD_KEYS = ("piece", "name", "path", "mtime", "panels", "panel_groups", "number_specs",
-               "numbers", "config", "provenance", "stale", "notes", "files", "note")
+               "numbers", "config", "values", "defaulted", "provenance", "stale", "notes",
+               "files", "note")
 _CACHE: dict[str, tuple[tuple[float, int], dict[str, Any]]] = {}
 
 
@@ -83,7 +88,7 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
     not take the page down with it."""
     row = {"piece": piece, "name": path.stem, "path": str(path), "mtime": mtime,
            "panels": [], "panel_groups": {}, "number_specs": [], "numbers": {}, "config": {},
-           "provenance": {}, "stale": "", "notes": [], "files": [], "note": ""}
+           "values": {}, "defaulted": [], "provenance": {}, "stale": "", "notes": [], "files": [], "note": ""}
     try:
         raw, header = read_file(path)                 # the authority on what a record is
     except ValueError as exc:
@@ -98,6 +103,7 @@ def _read(path: Path, piece: str, mtime: float) -> dict[str, Any]:
         "number_specs": specs,
         "numbers": dict(raw.get("numbers", {})),
         "config": _settings(piece, raw.get("config", {})),
+        **_values(piece, raw),
         "provenance": dict(raw.get("provenance", {})),
         "files": _files(header.get(FILES_KEY)),
         "stale": "; ".join(w for w in (_stale(piece, raw), panel_words, spec_words) if w),
@@ -117,6 +123,18 @@ def _settings(piece: str, held: Any) -> dict[str, Any]:
     except (KeyError, LookupError, ImportError):
         return dict(held)
     return flat(cls, held)
+
+
+def _values(piece: str, raw: dict[str, Any]) -> dict[str, Any]:
+    """``values`` and ``defaulted`` (:data:`RECORD_KEYS`) of a run of ``piece``. A run of another
+    piece, or settings of another shape, hold their saved values and nothing read as a default:
+    the run's notes say how the file departs."""
+    held = raw.get("config", {})
+    saved = _settings(piece, held)
+    if raw.get(COMPONENT_KEY) != piece or not isinstance(held, dict):
+        return {"values": saved, "defaulted": []}
+    values, defaulted = listed_settings(get_component(piece).Config, held)
+    return {"values": values, "defaulted": defaulted}
 
 
 def _panels(held: Any) -> tuple[list[str], str]:

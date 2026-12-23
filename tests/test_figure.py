@@ -530,8 +530,8 @@ def test_a_choice_a_run_did_not_apply_stands_after_the_choices_in_their_order(mo
     """Names keep the order the runs show them in; the runs that did not apply the setting stand
     after them. The wave declares no choice behind a gate: here its shape needs an amplitude of
     1."""
-    import runlab.figure.chart as chart_module
-    monkeypatch.setattr(chart_module, "_needs", lambda cls: {"shape": {"amplitude": {"in": [1.0]}}})
+    import runlab.record.config as config_module
+    monkeypatch.setattr(config_module, "_needs", lambda cls: {"shape": {"amplitude": {"in": [1.0]}}})
     pairs = [(f"{shape}-A{a}", wave.run(wave.Config(shape=shape, amplitude=a)))
              for a, shape in ((2.0, "sine"), (1.0, "square"), (1.0, "sine"))]
     panel = sweep_of(pairs, "rms_u", vs="shape", by=())
