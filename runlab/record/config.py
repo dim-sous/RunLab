@@ -71,6 +71,8 @@ A built Config is immutable; a changed one is a new Config (:func:`with_override
 
 from __future__ import annotations
 
+import copy
+import functools
 import json
 from typing import Any, Mapping, Sequence
 
@@ -78,7 +80,7 @@ import param
 
 __all__ = ["Settings", "fields_of", "gated", "composed", "with_overrides", "to_dict", "saved",
            "from_dict", "coerce_value", "parse_override", "other_kind", "parameter_at", "flat",
-           "gates_hold"]
+           "gates_hold", "DOES_NOT_APPLY", "applied", "same", "listed_settings"]
 
 #: The six kinds read and written here; a setting of any other is read and written by param.
 _SIX = (param.Integer, param.Number, param.Boolean, param.String, param.Selector, param.List)
@@ -168,6 +170,64 @@ def gates_hold(needs: Mapping[str, Mapping[str, Any]] | None, held: Mapping[str,
     settings are ``held`` (:func:`flat`): every setting it needs holds a value inside its gate,
     as :func:`gated` reads them (from 1.25)."""
     return all(_gate_holds(gate, held[other]) for other, gate in (needs or {}).items())
+
+
+class _DoesNotApply(str):
+    """The value of a setting the run did not apply: a setting it needs (``needs``) held a value
+    outside its gate, so the run ignored it, whatever it saved (from 1.25). One value of its own,
+    told by identity (``is``), never by its text: it differs from every value the setting can
+    hold, a saved text "does not apply" among them. A text, so that a listed run stays plain
+    data (``lab.state``, 1.27)."""
+
+    def __repr__(self) -> str:
+        return "does not apply"
+
+
+#: What :func:`applied` gives for a setting the run did not apply (:class:`_DoesNotApply`).
+DOES_NOT_APPLY = _DoesNotApply("does not apply")
+
+
+@functools.cache
+def _needs(cls: type) -> dict[str, dict[str, Any]]:
+    """Each setting of ``cls`` that needs others, and their gates (``needs``)."""
+    return {f["name"]: f["needs"] for f in fields_of(cls) if f["needs"]}
+
+
+def applied(cls: type, held: Mapping[str, Any]) -> dict[str, Any]:
+    """``held`` (every setting of ``cls``, :func:`flat`) as the run applied it: each value as
+    held, or :data:`DOES_NOT_APPLY` where a setting it needs held a value outside its gate."""
+    needs = _needs(cls)
+    return {n: v if gates_hold(needs.get(n), held) else DOES_NOT_APPLY for n, v in held.items()}
+
+
+def same(a: Any, b: Any) -> bool:
+    """Whether two values of a setting are one value: compared as the text ``--set`` reads back
+    (:func:`as_text`), so ``2`` and ``2.0`` are one and 0.00267124 and 0.00267139 are two;
+    :data:`DOES_NOT_APPLY` is the same only as itself."""
+    if a is DOES_NOT_APPLY or b is DOES_NOT_APPLY:
+        return a is b
+    return as_text(a) == as_text(b)
+
+
+def listed_settings(cls: type, raw: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A run file's settings ``raw`` as the run applied them, by the names :func:`fields_of`
+    gives (a part's dotted), as a run file holds them, and the names the file did not hold. A
+    setting the file lacks is read at its declared default, as the run's record reads it
+    (:func:`from_saved`); one the run did not apply is :data:`DOES_NOT_APPLY` (:func:`applied`).
+    Read off the declarations alone: no Config is built. An entry the piece declares no
+    setting for is kept as it is."""
+    kept = flat(cls, raw)
+    defaults = _defaults(cls)
+    held = {n: kept[n] if n in kept else copy.deepcopy(d) for n, d in defaults.items()}
+    return {**kept, **applied(cls, held)}, [n for n in defaults if n not in kept]
+
+
+@functools.cache
+def _defaults(cls: type) -> dict[str, Any]:
+    """Each setting of ``cls`` by its :func:`fields_of` name, at its declared default as a run
+    file holds it; read once a class (1,016 runs of RCWS's track listed in over 120 s when
+    each run read the declarations again, 2026-12-23)."""
+    return {f["name"]: f["default"] for f in fields_of(cls)}
 
 
 def composed(cfg: Settings) -> None:

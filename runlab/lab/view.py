@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from runlab.record import number_words
+from runlab.record.config import DOES_NOT_APPLY, same
 
 from .form import as_text, term
 from .words import say, say_n
@@ -18,6 +19,8 @@ def text(value: Any) -> str:
     """A saved value as words: an em dash for nothing, four significant digits, lists joined."""
     if value is None:
         return say("compare.no_value")
+    if value is DOES_NOT_APPLY:
+        return say("compare.does_not_apply")
     if isinstance(value, bool):
         return as_text(value)
     if isinstance(value, float):
@@ -59,7 +62,8 @@ def run_rows(runs: list[dict[str, Any]], by: str = "") -> list[dict[str, Any]]:
 
 
 #: A condition in the run filter (1.21): a setting's or a number's variable name, a part's
-#: dotted as ``--set`` takes it, then an operator, then a value with no space in it.
+#: dotted as ``--set`` takes it, then an operator, then a value with no space in it, which may
+#: be followed by the unit its setting or number is in (1.27).
 _CONDITION = re.compile(r"([\w.]+)\s*(<=|>=|!=|=|<|>)\s*(\S+)")
 _COMPARE = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b,
             ">=": lambda a, b: a >= b}
@@ -82,46 +86,144 @@ def _number(value: Any) -> float | None:
         return None
 
 
+def _named(name: str, names: set[str]) -> tuple[str, str]:
+    """The setting or number ``name`` stands for, and empty words; or no name and the words why.
+    A name is its own, or the end of one part's dotted name (``noise_axes`` for
+    ``tracker.noise_axes``, 1.27) when one part alone holds it."""
+    if name in names:
+        return name, ""
+    ends = sorted(n for n in names if n.endswith("." + name))
+    if len(ends) == 1:
+        return ends[0], ""
+    if ends:
+        return "", say("runs.unknown_many", name=name, names=", ".join(ends))
+    # a name it begins first: for ``ampl`` among the wave's, difflib's closest was ``samples``
+    close = ([n for n in sorted(names) if n.startswith(name)]
+             or difflib.get_close_matches(name, sorted(names), n=1))
+    return "", (say("runs.unknown_close", name=name, close=close[0]) if close
+                else say("runs.unknown", name=name))
+
+
+def _read_typed(typed: str, kind: str, unit: str, choices: list[Any] | None,
+                condition: str, op: str) -> tuple[Any, str]:
+    """What ``typed`` is, read as the setting or number it is compared with is declared
+    (1.27): a number, ``1 s`` or ``1s`` where it is in s; a choice by its whole word or by a
+    part of it that one choice alone holds, in any case; ``true``/``false``; else the text. Or
+    nothing and the words why it cannot be."""
+    if kind in ("int", "float", "number"):
+        bare = typed[:-len(unit)].strip() if unit and typed.endswith(unit) else typed
+        value = _number(bare)
+        if value is None:
+            return None, (say("runs.not_numbers", condition=condition, op=op) if op in _COMPARE
+                          else say("runs.number_in", condition=condition, unit=unit) if unit
+                          else say("runs.a_number", condition=condition))
+        return value, ""
+    if op in _COMPARE:
+        return None, say("runs.not_numbers", condition=condition, op=op)
+    if kind == "choice" and choices:
+        words = {as_text(c).lower(): c for c in choices}
+        if typed.lower() in words:
+            return words[typed.lower()], ""
+        fits = [c for w, c in words.items() if typed.lower() in w]
+        if len(fits) == 1:
+            return fits[0], ""
+        return None, say("runs.choice_fits" if fits else "runs.choice_none", condition=condition,
+                         choices=", ".join(as_text(c) for c in (fits or choices)))
+    if kind == "bool":
+        text_ = typed.lower()
+        if text_ in ("true", "false"):
+            return text_ == "true", ""
+        return None, say("runs.choice_none", condition=condition, choices="true, false")
+    return typed, ""
+
+
+def _conditions(query: str, kinds: dict[str, tuple[str, str, list[Any] | None]]
+                ) -> tuple[list[tuple[str, str, str, Any]], str, str]:
+    """Each condition in ``query`` as (its name, its words, its operator, its value), what is
+    left of ``query`` around them, and the words of the first that cannot be read (empty when
+    every one can). A unit after a value, apart from it, is the value's (``1 s``)."""
+    tests, rest, at = [], [], 0
+    for m in _CONDITION.finditer(query):
+        if m.start() < at:
+            continue
+        rest.append(query[at:m.start()])
+        name, why = _named(m.group(1), set(kinds))
+        if why:
+            return [], "", why
+        kind, unit, choices = kinds[name]
+        typed, end = m.group(3), m.end()
+        after = re.match(r"\s+(\S+)", query[end:])
+        if unit and after and after.group(1) == unit:
+            typed, end = f"{typed}{unit}", end + after.end()
+        condition = f"{m.group(1)} {m.group(2)} {query[m.start(3):end].strip()}"
+        value, why = _read_typed(typed, kind, unit, choices, condition, m.group(2))
+        if why:
+            return [], "", why
+        tests.append((name, condition, m.group(2), value))
+        at = end
+    rest.append(query[at:])
+    return tests, " ".join(rest), ""
+
+
+def _meets(held: Any, op: str, value: Any) -> bool:
+    """Whether a run that holds ``held`` meets ``op value``: ``=``/``!=`` by :func:`same`, the
+    others on numbers; a run that holds nothing meets nothing."""
+    if held is None:
+        return False
+    if op in _COMPARE:
+        a = _number(held)
+        return a is not None and _COMPARE[op](a, value)
+    return same(held, value) if op == "=" else not same(held, value)
+
+
+def held_values(runs: list[dict[str, Any]], name: str) -> list[tuple[str, int]]:
+    """The values ``runs`` hold for the setting or number ``name``, each as the page words it
+    (:func:`text`) with how many runs hold it, the most held first (1.27)."""
+    counts: dict[str, int] = {}
+    for r in runs:
+        held = (r.get("values") or {}).get(name, (r.get("numbers") or {}).get(name))
+        if held is not None:
+            counts[text(held)] = counts.get(text(held), 0) + 1
+    return sorted(counts.items(), key=lambda kv: -kv[1])
+
+
 def listed(runs: list[dict[str, Any]], query: str,
            fields: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
     """The runs whose names or notes hold every word of ``query``, each anywhere in either
-    (``Ts 0.1``; notes from 1.22), and that
-    meet every condition in it (1.21): ``amplitude >= 2`` on a setting of ``fields``,
-    ``rms_y < 1`` on a number the runs save, a name read as a setting's first. ``<``, ``<=``,
-    ``>`` and ``>=`` compare numbers; ``=`` and ``!=`` numbers as numbers, anything else as the
-    text ``--set`` takes, in any case. A run that saved no such value does not meet it. Then the
-    words of a condition it cannot read, with no run: no list stands in for one it was not
-    asked for; else empty words."""
-    settings = {f["name"] for f in fields}
-    names = settings | _numbers_of(runs)
-    tests = []
-    for name, op, typed in _CONDITION.findall(query):
-        if name not in names:
-            # a name it begins first: for ``ampl`` among the wave's, difflib's closest was
-            # ``samples``
-            close = ([n for n in sorted(names) if n.startswith(name)]
-                     or difflib.get_close_matches(name, sorted(names), n=1))
-            return [], (say("runs.unknown_close", name=name, close=close[0]) if close
-                        else say("runs.unknown", name=name))
-        if op in _COMPARE and _number(typed) is None:
-            return [], say("runs.not_numbers", condition=f"{name} {op} {typed}", op=op)
-        tests.append((name in settings, name, op, typed))
-    words = _CONDITION.sub(" ", query).lower().split()
+    (``Ts 0.1``; notes from 1.22), and that meet every condition in it (1.21): ``amplitude >= 2``
+    on a setting of ``fields``, ``rms_y < 1`` on a number the runs save. A setting is read as
+    the run applied it (``values``: a setting the file did not hold at its default, 1.27), and
+    the typed value as the setting is declared (:func:`_read_typed`): ``<``, ``<=``, ``>`` and
+    ``>=`` compare numbers, ``=`` and ``!=`` are :func:`same`. Then the words of a condition it
+    cannot read, with no run; or, when no run is listed, the words of a condition no run meets
+    and the values the runs hold; else empty words."""
+    kinds: dict[str, tuple[str, str, list[Any] | None]] = {
+        f["name"]: (f["type"], f.get("unit") or "", f.get("choices")) for f in fields}
+    for r in runs:
+        for spec in r.get("number_specs") or []:
+            kinds.setdefault(spec["name"], ("number", spec.get("unit") or "", None))
+    tests, rest, why = _conditions(query, kinds)
+    if why:
+        return [], why
+    words = rest.lower().split()
 
-    def meets(run: dict[str, Any], setting: bool, name: str, op: str, typed: str) -> bool:
-        held = (run["config"] if setting else run.get("numbers") or {}).get(name)
-        if held is None:
-            return False
-        a, b = _number(held), _number(typed)
-        if op in _COMPARE:
-            return a is not None and _COMPARE[op](a, b)
-        same = a == b if a is not None and b is not None else (
-            as_text(held).lower() == typed.lower())
-        return same if op == "=" else not same
+    def held(run: dict[str, Any], name: str) -> Any:
+        return (run.get("values") or {}).get(name, (run.get("numbers") or {}).get(name))
 
-    return [r for r in runs
-            if all(w in r["name"].lower() or w in r.get("note", "").lower() for w in words)
-            and all(meets(r, *t) for t in tests)], ""
+    named = [r for r in runs
+             if all(w in r["name"].lower() or w in r.get("note", "").lower() for w in words)]
+    out = [r for r in named if all(_meets(held(r, n), op, v) for n, _c, op, v in tests)]
+    if out or not named:
+        return out, ""
+    for name, condition, op, value in tests:
+        if not any(_meets(held(r, name), op, value) for r in named):
+            values = ", ".join(f"{v} ({n})" for v, n in held_values(named, name)[:_HELD_SAID])
+            return [], say("runs.none_meets", condition=condition, held=values or text(None))
+    return [], ""
+
+
+#: The most values a filter that lists nothing names (:func:`listed`).
+_HELD_SAID = 8
 
 
 def _natural(name: str) -> list[Any]:
@@ -171,6 +273,44 @@ def filter_names(runs: list[dict[str, Any]], fields: list[dict[str, Any]],
     return out
 
 
+#: The most values a setting offers to pick under the filter box (:func:`pick_values`).
+PICKED = 12
+
+
+def pick_values(runs: list[dict[str, Any]], fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the filter offers to pick (1.27): each setting whose values differ among ``runs``
+    (:func:`varying`), as ``name``, ``label`` (the form's words) and ``values``, each a value
+    as the page words it (``shown``), as a condition types it (``typed``) and how many of the
+    runs hold it (``count``), the most held first, at most :data:`PICKED`. A value a condition
+    cannot type -- one the run did not apply, or a text holding a space -- is not offered."""
+    out, differ = [], set(varying(runs, fields))
+    for f in fields:
+        if f["name"] not in differ:
+            continue
+        counts: dict[str, dict[str, Any]] = {}
+        for r in runs:
+            v = r["values"].get(f["name"])
+            if v is None or v is DOES_NOT_APPLY or any(c.isspace() for c in as_text(v)):
+                continue
+            entry = counts.setdefault(as_text(v), {"shown": text(v), "typed": as_text(v),
+                                                   "count": 0})
+            entry["count"] += 1
+        values = sorted(counts.values(), key=lambda e: -e["count"])[:PICKED]
+        if len(values) > 1:
+            out.append({"name": f["name"], "label": term(f), "values": values})
+    return out
+
+
+def with_condition(query: str, name: str, typed: str) -> str:
+    """``query`` with ``name = typed`` in place of any condition it holds on ``name`` (by its
+    dotted name, or the end of it), at its end (1.27)."""
+    kept = [m for m in _CONDITION.finditer(query)
+            if m.group(1) == name or name.endswith("." + m.group(1))]
+    for m in reversed(kept):
+        query = query[:m.start()] + query[m.end():]
+    return " ".join(query.split() + [f"{name} = {typed}"])
+
+
 def filter_hint(fields: list[dict[str, Any]]) -> str:
     """The filter box's hint: its words, then a condition on the piece's first setting that is
     a number with a default, at it, written as ``--set`` takes it (1.21); its words alone for a
@@ -184,14 +324,16 @@ def filter_hint(fields: list[dict[str, Any]]) -> str:
 
 
 def varying(runs: list[dict[str, Any]], fields: list[dict[str, Any]]) -> list[str]:
-    """The settings whose saved values differ across ``runs``; nothing differs under one run."""
+    """The settings whose values, as the runs applied them (``values``), differ across ``runs``
+    (:func:`same`); nothing differs under one run."""
     if len(runs) < 2:
         return []
-    out = []
-    for f in fields:
-        if len({as_text(r["config"].get(f["name"])) for r in runs}) > 1:
-            out.append(f["name"])
-    return out
+    return [f["name"] for f in fields if _differ([r["values"].get(f["name"]) for r in runs])]
+
+
+def _differ(held: list[Any]) -> bool:
+    """Whether the values ``held`` are not all one (:func:`same`)."""
+    return any(not same(held[0], v) for v in held[1:])
 
 
 def _in_declared_order(runs: list[dict[str, Any]], key: str, name_of) -> list[str]:
@@ -322,7 +464,7 @@ def compare_rows(runs: list[dict[str, Any]], fields: list[dict[str, Any]], *,
     if runs:
         rows += _origin_rows(runs)
     if settings != "none":
-        _settings_rows(add, runs, fields, settings, constants)
+        _settings_rows(add, rows, runs, fields, settings, constants)
     wrote = [{"files": r.get("files") or []} for r in runs]
     names = _in_declared_order(wrote, "files", lambda f: f["name"])
     if names:
@@ -382,9 +524,12 @@ def _origin_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _settings_rows(add, runs: list[dict[str, Any]], fields: list[dict[str, Any]], settings: str,
+def _settings_rows(add, rows: list[dict[str, Any]], runs: list[dict[str, Any]],
+                   fields: list[dict[str, Any]], settings: str,
                    constants: list[Any] | None) -> None:
-    """The settings group by group, then the constants: :func:`compare_rows`' middle part."""
+    """The settings group by group, then the constants: :func:`compare_rows`' middle part,
+    added by ``add`` to ``rows``. A setting is as the run applied it (``values``); one the file
+    did not hold is worded as read at its default (1.27)."""
     differ = set(varying(runs, fields))
     for group in dict.fromkeys(f["group"] for f in fields):
         in_group = [f for f in fields if f["group"] == group
@@ -393,10 +538,15 @@ def _settings_rows(add, runs: list[dict[str, Any]], fields: list[dict[str, Any]]
             continue
         add("head", group, "", group, [])
         for f in in_group:
-            held = [r["config"].get(f["name"]) for r in runs]
+            held = [r["values"].get(f["name"]) for r in runs]
             # one of another kind (a matrix) as the text it is typed as, its shape kept
-            add("setting", group, f["name"], term(f),
-                [None if v is None else as_text(v) for v in held] if f.get("other") else held)
+            shown = ([None if v is None or v is DOES_NOT_APPLY else as_text(v) for v in held]
+                     if f.get("other") else held)
+            add("setting", group, f["name"], term(f), shown)
+            rows[-1]["values"] = [
+                say("compare.defaulted", value=w) if f["name"] in (r.get("defaulted") or ())
+                else w for w, r in zip(rows[-1]["values"], runs)]
+            rows[-1]["differs"] = _differ(held)
 
     flat = [_flat(c) for c in (constants or [])]
     if any(flat):

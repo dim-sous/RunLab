@@ -655,8 +655,9 @@ class Lab:
         # the filter suggests the names its conditions are written with (1.21): the page shows
         # labels alone, and `acceleration > 10` matched no name
         self.run_filter = _tool(FilterBox, placeholder=say("runs.filter"),
-                                sizing_mode="stretch_width")
+                                pick_words=say("runs.pick"), sizing_mode="stretch_width")
         self.run_filter.param.watch(lambda _e: self._draw_list(), "value_input")
+        self.run_filter.on_pick = self.pick
         self.all_btn = _tool(pn.widgets.Button, label=say("runs.all"), width=_width(say("runs.all")))
         self.all_btn.on_click(lambda _e: self.tick_listed())
         self.none_btn = _tool(pn.widgets.Button, label=say("runs.none"),
@@ -903,8 +904,17 @@ class Lab:
         self.sort_way.label = say("runs.highest" if self._highest else "runs.lowest")
         self._draw_list()
 
+    def pick(self, name: str, typed: str) -> None:
+        """A value picked under the filter box (1.27): the filter holds ``name = typed`` in place
+        of any condition it held on ``name``."""
+        self.run_filter.value_input = view.with_condition(self.run_filter.value_input or "",
+                                                          name, typed)
+
     def _draw_list(self) -> None:
         listed, refused = self._listing()
+        picks = view.pick_values(listed, self.form.fields)
+        if self.run_filter.picks != picks:
+            self.run_filter.picks = picks
         colour = {name: _colour(i) for i, name in enumerate(self.shown)}
         self.run_list.rows = [{**row, "colour": colour.get(row["name"], "")}
                               for row in view.run_rows(listed, self.sort_by.value)]
@@ -2280,7 +2290,7 @@ class Lab:
         left = pn.Column(
             pn.Row(_h2(say("runs.heading")), self.runs_count, stylesheets=[skin.BAR],
                    sizing_mode="stretch_width"),
-            pn.Row(self.run_filter, self.all_btn, self.none_btn, stylesheets=[skin.BAR],
+            pn.Row(self.run_filter, self.all_btn, self.none_btn, stylesheets=[skin.BAR_TOP],
                    sizing_mode="stretch_width"),
             pn.Row(_html(html.escape(say("runs.sort")), style=_LABEL), self.sort_by,
                    self.sort_way, stylesheets=[skin.BAR], sizing_mode="stretch_width"),

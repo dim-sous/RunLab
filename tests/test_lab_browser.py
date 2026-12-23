@@ -865,6 +865,27 @@ def test_the_filter_suggests_names_while_one_is_typed_and_none_after_an_operator
         assert not errors, errors
 
 
+def test_a_value_picked_under_the_filter_lists_the_runs_holding_it(tmp_path) -> None:
+    """1.27 driven: "Pick a value" opens the settings that differ among the listed runs, each
+    value with how many runs hold it; a click puts its condition in the box and lists its run,
+    and a unit typed after a number is read as the setting's."""
+    with _served(tmp_path, second=("amplitude=2",)) as (page, errors, _root, _out_dir):
+        box = page.locator('input[placeholder^="Filter runs"]')
+        _shows(page, "2 on disk")
+        page.locator("button.fold", has_text="Pick a value").click()
+        chips = page.locator(".pickrow .chip")
+        chips.first.wait_for()
+        assert sorted(chips.all_inner_texts()) == ["1 (1)", "2 (1)"]
+        chips.filter(has_text="2 (1)").click()
+        _shows(page, "1 listed")
+        assert box.input_value() == "amplitude = 2"
+        assert [n for n, _v in page.evaluate(_ROWS)] == ["second"]
+        box.fill("")
+        box.press_sequentially("shape = sq")
+        page.get_by_text("No run meets shape = sq; they hold sine (2)").wait_for()
+        assert not errors, errors
+
+
 def test_where_each_run_came_from_shows_under_its_numbers_in_the_browser(tmp_path) -> None:
     """#66: two runs of one commit ticked, the group of where each came from closes the compare
     table while the settings are hidden; how long each took differs and is dressed as a

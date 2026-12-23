@@ -117,8 +117,9 @@ def test_the_page_reads_a_runs_part_by_dotted_names_and_the_form_greys_it_behind
     landed, dropped = form.use(run["config"])
     assert form.set == {"drive": "built", "wave.amplitude": "2.5"} and not dropped
     assert not form.state_of(form.by_name["wave.amplitude"])[0], "open once it is built"
-    rows = view.compare_rows([run, {**run, "name": "other", "config": {**run["config"],
-                                                                        "wave.amplitude": 1.0}}],
+    rows = view.compare_rows([run, {**run, "name": "other",
+                                    "config": {**run["config"], "wave.amplitude": 1.0},
+                                    "values": {**run["values"], "wave.amplitude": 1.0}}],
                              fields_of(lag.Config), settings="differ")
     differ = [(r["group"], r["term"], r["values"]) for r in rows if r["kind"] == "setting"]
     assert differ == [("Built wave · Wave", "A", ["2.5", "1"])]

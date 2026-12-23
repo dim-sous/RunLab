@@ -251,6 +251,15 @@ SUGGEST = f"""
                overflow-wrap: anywhere; }}
 .pick .group {{ grid-area: 1 / 2; font-size: 11.5px; color: {INK3}; white-space: nowrap; }}
 .pick .label {{ grid-area: 2 / 1 / 3 / 3; font-size: 12px; color: {INK2}; }}
+.fold {{ margin-top: 4px; border: 0; background: none; padding: 2px 0; cursor: pointer;
+         font-family: {SANS}; font-size: 12px; color: {INK2}; }}
+.picks {{ max-height: 220px; overflow-y: auto; font-family: {SANS}; }}
+.pickrow {{ display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; padding: 3px 0;
+            border-bottom: 1px solid {LINE}; }}
+.pickrow .pl {{ font-size: 12px; color: {INK2}; margin-right: 4px; }}
+.chip {{ border: 1px solid {LINE2}; border-radius: 10px; background: {PAPER}; padding: 1px 8px;
+         font-family: {MONO}; font-size: 11.5px; color: {INK}; cursor: pointer; }}
+.chip:hover {{ background: color-mix(in srgb, {ACCENT_SOFT} 60%, {PAPER}); }}
 """
 
 #: The split (the ``Split`` component's shadow root).
@@ -302,6 +311,12 @@ STRIP_ROWS = f"""
 BAR = """
 :host { align-items: center; }
 :host > * { align-self: center !important; }
+"""
+#: The filter's bar (1.27): its controls at the top, beside the box, when the values to pick
+#: open under it.
+BAR_TOP = """
+:host { align-items: flex-start; }
+:host > * { align-self: flex-start !important; }
 """
 #: The stretchy text in a bar: it gives way before the controls beside it do, so a long one
 #: shortens instead of pushing a control off the pane. A STYLESHEET: the words sit in an

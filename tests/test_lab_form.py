@@ -25,7 +25,7 @@ from runlab.lab.form import Form, as_text, interval, term
 from runlab.lab.words import say
 from runlab.project import get_component, piece_names
 from runlab.record import AbsentField, differences
-from runlab.record.config import coerce_value, fields_of
+from runlab.record.config import DOES_NOT_APPLY, coerce_value, fields_of
 from runlab.record.files import note_of
 
 
@@ -40,8 +40,8 @@ def lag() -> dict:
 
 
 def _runs(*names: str) -> list[dict]:
-    return [{"piece": "wave", "name": n, "config": {}, "provenance": {}, "stale": ""}
-            for n in names]
+    return [{"piece": "wave", "name": n, "config": {}, "values": {}, "defaulted": [],
+             "provenance": {}, "stale": ""} for n in names]
 
 
 # --- the form ------------------------------------------------------------------------------
@@ -235,6 +235,30 @@ def test_an_empty_out_dir_is_an_empty_list_not_an_error(tmp_path: Path) -> None:
     assert state.records(str(tmp_path), "results") == []
 
 
+def test_a_setting_a_file_did_not_hold_is_listed_at_its_default_and_said_so(two_runs) -> None:
+    """1.27: one answer for a run's settings, the record's own (``README.md``, "When a piece's
+    `Record` changes"): a setting added after the run was saved reads at its default, in the
+    filter and the compare table alike, and the table says it was not saved; one the run did
+    not apply is "does not apply"."""
+    root, out_dir = two_runs
+    path = Path(root) / out_dir / "wave" / "first.json"
+    raw = json.loads(path.read_text())
+    raw["config"]["shape"] = "square"
+    del raw["config"]["amplitude"]                      # saved before A was a setting
+    path.write_text(json.dumps(raw))
+    runs = {r["name"]: r for r in state.records(root, out_dir)}
+    first, second = runs["first"], runs["second"]
+    assert first["values"]["amplitude"] == 1.0 and first["defaulted"] == ["amplitude"]
+    assert "amplitude" not in first["config"], "the saved settings stay as saved, for Use"
+    assert second["values"]["duty"] is DOES_NOT_APPLY and second["defaulted"] == []
+    fields = state.pieces()[0]["fields"]
+    assert _names(view.listed([first, second], "amplitude = 1", fields)) == ["first"]
+    rows = {r["key"]: r for r in view.compare_rows([first, second], fields, settings="all")
+            if r["kind"] == "setting"}
+    assert rows["amplitude"]["values"] == ["1 (not saved: default)", "2"]
+    assert rows["duty"]["values"] == ["0.5", "does not apply"] and rows["duty"]["differs"]
+
+
 def test_records_are_read_off_their_files_newest_first(two_runs) -> None:
     root, out_dir = two_runs
     rows = state.records(root, out_dir)
@@ -393,7 +417,8 @@ _SPECS = [{"name": "rms_y", "label": "RMS of y", "unit": "V", "headline": True,
 
 def _run(name: str, numbers: dict, config: dict, panels=("u", "y"), specs=None) -> dict:
     """A listed record row, as ``state.records`` hands one over."""
-    return {"piece": "wave", "name": name, "config": config, "numbers": numbers,
+    return {"piece": "wave", "name": name, "config": config, "values": config, "defaulted": [],
+            "numbers": numbers,
             "panels": list(panels), "number_specs": list(specs if specs is not None else _SPECS),
             "provenance": {}, "stale": "", "mtime": 0.0, "path": f"{name}.json"}
 
@@ -634,6 +659,52 @@ def test_a_condition_the_filter_cannot_read_lists_no_run_and_says_why(piece) -> 
         "the piece's first setting that is a number, at its default"
     assert view.filter_hint([f for f in fields if f["type"] not in ("int", "float")]) == \
         "Filter runs"
+
+
+def test_a_typed_value_is_read_as_its_setting_is_declared(piece, lag) -> None:
+    """1.27: a number with its unit, a choice by a part of its word that one choice alone holds,
+    and a part's setting by the end of its dotted name. On 1.26 ``fit_memory_s = 1s`` and
+    ``noise_axes = mo`` listed no run and said nothing (RCWS, 2026-12-23)."""
+    lags = [_run("fast", {}, {"tau": 0.05, "wave.amplitude": 3.0}),
+            _run("slow", {}, {"tau": 1.0, "wave.amplitude": 1.0})]
+    fields = lag["fields"]
+    for typed in ("tau = 1s", "tau = 1 s", "tau=1s", "tau = 1"):
+        assert _names(view.listed(lags, typed, fields)) == ["slow"], typed
+    assert _names(view.listed(lags, "tau < 0.1 s fast", fields)) == ["fast"], \
+        "the unit taken with the value, the word after it still a word"
+    assert view.listed(lags, "tau = 1ms", fields) == ([], "tau = 1ms: a number in s is wanted")
+    assert _names(view.listed(lags, "amplitude > 2", fields)) == ["fast"], \
+        "a part's setting by the end of its dotted name"
+    runs = [_run("a", {}, {"shape": "sine", "fail": "no"}),
+            _run("b", {}, {"shape": "square", "fail": "crash"})]
+    fields = piece["fields"]
+    assert _names(view.listed(runs, "shape = sq", fields)) == ["b"]
+    assert _names(view.listed(runs, "shape = SI", fields)) == ["a"]
+    assert view.listed(runs, "fail = r", fields) == (
+        [], "fail = r: fits more than one of crash, refuse")
+    assert view.listed(runs, "shape = zz", fields) == ([], "shape = zz: is one of sine, square")
+
+
+def test_a_filter_no_run_meets_says_which_condition_and_what_the_runs_hold(piece) -> None:
+    runs = [_run("a", {}, {"amplitude": 1.0}), _run("b", {}, {"amplitude": 1.0}),
+            _run("c", {}, {"amplitude": 2.0})]
+    assert view.listed(runs, "amplitude = 3", piece["fields"]) == (
+        [], "No run meets amplitude = 3; they hold 1 (2), 2 (1)")
+
+
+def test_the_filter_offers_each_differing_settings_values_and_a_pick_writes_its_condition(
+        piece) -> None:
+    runs = [_run("a", {}, {"amplitude": 1.0, "shape": "sine"}),
+            _run("b", {}, {"amplitude": 2.0, "shape": "sine"}),
+            _run("c", {}, {"amplitude": 2.0, "shape": "sine"})]
+    assert view.pick_values(runs, piece["fields"]) == [
+        {"name": "amplitude", "label": "A", "values": [
+            {"shown": "2", "typed": "2", "count": 2}, {"shown": "1", "typed": "1", "count": 1}]}], \
+        "only the settings that differ, the most held value first"
+    assert view.with_condition("seed amplitude >= 3", "amplitude", "2") == "seed amplitude = 2"
+    assert view.with_condition("", "tracker.noise_axes", "motion") == "tracker.noise_axes = motion"
+    assert view.with_condition("noise_axes = mo x", "tracker.noise_axes", "motion") == \
+        "x tracker.noise_axes = motion", "a condition by the end of the dotted name is replaced"
 
 
 def test_the_runs_sort_by_name_or_by_a_number_each_way_with_none_last() -> None:
