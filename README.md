@@ -29,8 +29,9 @@ A project installs RunLab the way it installs numpy. It uses only what
 - **The Lab.** One local page: tick, filter and compare the runs, see their charts as cards, and
   start new runs from a form. Each run is its own process, and no more run at once than the
   machine has cores. A note written on a run from its row, one line, is kept beside its run
-  file as `<name>.note.txt`, listed under its name and found by the filter. The filter reads
-  a condition as its setting is declared (`tau = 1 s`, `shape = sq`, `noise_axes` for a
+  file as `<name>.note.txt`, listed under its name. The filter takes conditions alone, each
+  on a setting or a saved number, never words of a run's name or note; it reads a condition as
+  its setting is declared (`tau = 1 s`, `shape = sq`, `noise_axes` for a
   part's `tracker.noise_axes`) and offers each value the listed runs hold, to pick; a setting
   a run's file did not hold reads at its default, there and in the compare table.
 - **Re-fly.** A saved run is flown again from its own settings and seed, to check that it comes

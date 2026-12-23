@@ -191,14 +191,14 @@ def held_values(runs: list[dict[str, Any]], name: str) -> list[tuple[str, int]]:
 
 def listed(runs: list[dict[str, Any]], query: str,
            fields: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
-    """The runs whose names or notes hold every word of ``query``, each anywhere in either
-    (``Ts 0.1``; notes from 1.22), and that meet every condition in it (1.21): ``amplitude >= 2``
-    on a setting of ``fields``, ``rms_y < 1`` on a number the runs save. A setting is read as
-    the run applied it (``values``: a setting the file did not hold at its default, 1.27), and
-    the typed value as the setting is declared (:func:`_read_typed`): ``<``, ``<=``, ``>`` and
-    ``>=`` compare numbers, ``=`` and ``!=`` are :func:`same`. Then the words of a condition it
-    cannot read, with no run; or, when no run is listed, the words of a condition no run meets
-    and the values the runs hold; else empty words."""
+    """The runs that meet every condition in ``query`` (1.21; conditions alone from 1.29, the
+    developer: "i want only one" rule): ``amplitude >= 2`` on a setting of ``fields``,
+    ``rms_y < 1`` on a number the runs save. A setting is read as the run applied it
+    (``values``: a setting the file did not hold at its default, 1.27), the typed value as the
+    setting is declared (:func:`_read_typed`): ``<``, ``<=``, ``>`` and ``>=`` compare numbers,
+    ``=`` and ``!=`` are :func:`same`. A run's name and note are not searched. Then the words
+    of what cannot be read as a condition, with no run; or, when no run is listed, the words of
+    a condition no run meets and the values the runs hold; else empty words."""
     kinds: dict[str, tuple[str, str, list[Any] | None]] = {
         f["name"]: (f["type"], f.get("unit") or "", f.get("choices")) for f in fields}
     for r in runs:
@@ -207,21 +207,20 @@ def listed(runs: list[dict[str, Any]], query: str,
     tests, rest, why = _conditions(query, kinds)
     if why:
         return [], why
-    words = rest.lower().split()
+    if rest.split():
+        return [], say("runs.not_condition", words=" ".join(rest.split()))
 
     def held(run: dict[str, Any], name: str) -> Any:
         return (run.get("values") or {}).get(name, (run.get("numbers") or {}).get(name))
 
-    named = [r for r in runs
-             if all(w in r["name"].lower() or w in r.get("note", "").lower() for w in words)]
-    out = [r for r in named if all(_meets(held(r, n), op, v) for n, _c, op, v in tests)]
-    if out or not named:
+    out = [r for r in runs if all(_meets(held(r, n), op, v) for n, _c, op, v in tests)]
+    if out or not runs:
         return out, ""
     for name, condition, op, value in tests:
-        if not any(_meets(held(r, name), op, value) for r in named):
-            values = ", ".join(f"{v} ({n})" for v, n in held_values(named, name)[:_HELD_SAID])
+        if not any(_meets(held(r, name), op, value) for r in runs):
+            values = ", ".join(f"{v} ({n})" for v, n in held_values(runs, name)[:_HELD_SAID])
             return [], say("runs.none_meets", condition=condition, held=values or text(None))
-    return [], ""
+    return [], say("runs.none_meets_all")
 
 
 #: The most values a filter that lists nothing names (:func:`listed`).

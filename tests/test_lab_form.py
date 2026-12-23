@@ -614,17 +614,15 @@ def test_the_chart_list_is_in_the_groups_the_records_declare() -> None:
         "a file written before groups lists ungrouped"
 
 
-def test_the_run_filter_keeps_the_runs_holding_every_word_anywhere(piece) -> None:
-    runs = [_run(n, {}, {}) for n in ("sweep-amplitude-1", "sweep-amplitude-50", "default", "p100")]
-
-    def names(query: str) -> list[str]:
-        listed, refused = view.listed(runs, query, piece["fields"])
-        assert refused == ""
-        return [r["name"] for r in listed]
-
-    assert names("amplitude 50") == ["sweep-amplitude-50"]
-    assert names("  ") == [r["name"] for r in runs]
-    assert names("amplitude nope") == []
+def test_the_run_filter_takes_conditions_alone_never_a_runs_name_or_note(piece) -> None:
+    """1.29, the developer: "i want only one" rule. A run's name and its note are not searched:
+    a word that is no condition is refused, with no run; nothing typed lists every run."""
+    runs = [dict(_run(n, {}, {}), note="louder") for n in ("sweep-amplitude-1", "default")]
+    assert view.listed(runs, "  ", piece["fields"]) == (runs, "")
+    assert view.listed(runs, "sweep", piece["fields"]) == (
+        [], "sweep: not a condition; write a setting or a number, then = and a value")
+    assert view.listed(runs, "louder", piece["fields"])[0] == []
+    assert view.listed(runs, "amplitude >= 2 sweep", piece["fields"])[1].startswith("sweep:")
 
 
 def _names(listed: tuple[list[dict], str]) -> list[str]:
@@ -641,8 +639,8 @@ def test_a_condition_in_the_filter_keeps_the_runs_whose_values_meet_it(piece, la
             _run("old", {}, {})]
     fields = piece["fields"]
     assert _names(view.listed(runs, "amplitude >= 2", fields)) == ["sweep-a-2", "square"]
-    assert _names(view.listed(runs, "amplitude>=2 sweep", fields)) == ["sweep-a-2"], \
-        "with spaces or none, and with a name word"
+    assert _names(view.listed(runs, "amplitude>=2 noisy = true", fields)) == ["sweep-a-2"], \
+        "with spaces or none, and two conditions at once"
     assert _names(view.listed(runs, "rms_y < 1.5", fields)) == ["sweep-a-1", "sweep-a-2"]
     assert _names(view.listed(runs, "shape = SINE", fields)) == ["sweep-a-1", "sweep-a-2"]
     assert _names(view.listed(runs, "shape != sine", fields)) == ["square"], \
@@ -662,7 +660,7 @@ def test_a_condition_the_filter_cannot_read_lists_no_run_and_says_why(piece) -> 
         [], "No setting or number is named ampl (amplitude?)")
     assert view.listed(runs, "zzz = 1", fields) == ([], "No setting or number is named zzz")
     assert view.listed(runs, "shape < sine", fields) == ([], "shape < sine: < compares numbers")
-    assert view.filter_hint(fields) == "Filter runs · or duty >= 0.5", \
+    assert view.filter_hint(fields) == "Filter runs · duty >= 0.5", \
         "the piece's first setting that is a number, at its default"
     assert view.filter_hint([f for f in fields if f["type"] not in ("int", "float")]) == \
         "Filter runs"
@@ -677,8 +675,8 @@ def test_a_typed_value_is_read_as_its_setting_is_declared(piece, lag) -> None:
     fields = lag["fields"]
     for typed in ("tau = 1s", "tau = 1 s", "tau=1s", "tau = 1"):
         assert _names(view.listed(lags, typed, fields)) == ["slow"], typed
-    assert _names(view.listed(lags, "tau < 0.1 s fast", fields)) == ["fast"], \
-        "the unit taken with the value, the word after it still a word"
+    assert _names(view.listed(lags, "tau < 0.1 s wave.amplitude > 2", fields)) == ["fast"], \
+        "the unit taken with the value, the condition after it still a condition"
     assert view.listed(lags, "tau = 1ms", fields) == ([], "tau = 1ms: a number in s is wanted")
     assert _names(view.listed(lags, "amplitude > 2", fields)) == ["fast"], \
         "a part's setting by the end of its dotted name"
