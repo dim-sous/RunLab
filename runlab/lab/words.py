@@ -92,6 +92,8 @@ SLOTS: dict[str, tuple[str, ...]] = {
     "cards.one_run": (), "cards.nothing_differs": (), "cards.no_colour": (),
     "cards.colour_pooled": (), "cards.colour_split": (), "cards.nothing_else_differs": (),
     "cards.chart_without.one": ("runs",), "cards.chart_without.many": ("runs",),
+    "cards.departs": ("run", "notes"),
+    "cards.row_without.one": ("row", "runs"), "cards.row_without.many": ("row", "runs"),
     # a card of a figure the piece draws itself
     "cards.own_runs": (), "cards.own_without.one": ("runs",), "cards.own_without.many": ("runs",),
     "cards.rows_split": (), "cards.cold_start": (), "cards.colour_declared": (), "cards.no_cold_start": (), "cards.messages": (), "cards.messages_without.one": ("runs",),

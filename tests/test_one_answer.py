@@ -36,8 +36,10 @@ def test_only_the_run_table_reads_a_runs_saved_settings() -> None:
 #: Whether a run can be read, or how its file departs, read straight off a listed run.
 _STATE = re.compile(r"""\[["'](stale|notes)["']\]|\.get\(["'](stale|notes)["']""")
 
-#: The one read allowed outside the run table: the run list's rows carry both, to word them.
-_SHOWN = {("view.py", 'return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],')}
+#: The reads allowed outside the run table, both to word them: the run list's rows carry
+#: both, and a chart's foot says how a run it leaves out departs from its piece (1.32).
+_SHOWN = {("view.py", 'return [{"name": r["name"], "stale": r["stale"], "notes": r["notes"],'),
+          ("app.py", 'notes = {r["name"]: r["notes"] for r in self.runs()}')}
 
 
 def test_only_the_run_table_decides_what_a_run_can_take() -> None:

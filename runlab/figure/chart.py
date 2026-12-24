@@ -390,10 +390,12 @@ def chart_of(pairs: Pairs, name: str, *, runs: str = "one", colour_by: str = "ru
         if runs == "rows":
             raise ValueError(f"panel {name!r} is drawn a row per quantity; its runs are "
                              f"overlaid, not split")
-        if any(len(s.rows) != len(first.rows) for _, s in held):
-            raise ValueError(f"the runs hold panel {name!r} in different numbers of rows")
-        built = [_drawn(pairs, name, [(run, s.rows[k]) for run, s in held], runs, colour_by,
-                        points, x) for k in range(len(first.rows))]
+        # each row drawn over the runs that hold a row of its name (1.32), not over the rows in
+        # the same place: on 1.29 RCWS named its fitted-values chart by its noise axes so that
+        # a run's noise along the motion was not drawn over another's on the nose
+        built = [_drawn(pairs, name, holders, runs, colour_by, points, x,
+                        alone=len(held) == 1)
+                 for _key, holders in _rows_by_name(held)]
         panel = Panel(name, first.x_label if x == "own" else INDEX_LABEL,
                       tuple(b.axes[0] for b in built), first.doc,
                       equal_aspect=first.equal_aspect)
@@ -408,6 +410,45 @@ def chart_of(pairs: Pairs, name: str, *, runs: str = "one", colour_by: str = "ru
                                 equal_aspect=first.equal_aspect)
     return _finished(panel, x_log, y_log, (first.x_log if x == "own" else False, first.y_log),
                      x_range)
+
+
+def _row_keys(s: Series) -> list[tuple[str, int]]:
+    """Each row of ``s`` by its name and how many rows of that name come before it in ``s``: a
+    name a run gives two rows matches the first with the first (1.32)."""
+    seen: dict[str, int] = {}
+    keys = []
+    for row in s.rows:
+        keys.append((row.name, seen.get(row.name, 0)))
+        seen[row.name] = seen.get(row.name, 0) + 1
+    return keys
+
+
+def _rows_by_name(held: list[tuple[str, Series]]) -> list[tuple[tuple[str, int], list[tuple[str, Series]]]]:
+    """The rows of the runs ``held`` matched by name (:func:`_row_keys`), in the first run's
+    order with any row a later run adds after them: each with the runs that hold it and their
+    row (1.32)."""
+    order: list[tuple[str, int]] = []
+    rows: dict[tuple[str, int], list[tuple[str, Series]]] = {}
+    for run, s in held:
+        for key, row in zip(_row_keys(s), s.rows):
+            if key not in rows:
+                order.append(key)
+                rows[key] = []
+            rows[key].append((run, row))
+    return [(key, rows[key]) for key in order]
+
+
+def rows_lacking(pairs: Pairs, name: str) -> list[tuple[str, list[str]]]:
+    """Each row of chart ``name`` that some of the runs ``pairs`` declaring it do not hold, by
+    its name, with those runs (1.32); none for a chart whose runs hold the same rows."""
+    held = [(run, s) for run, rec in pairs if (s := series_of(rec, name)) is not None]
+    runs = [run for run, _ in held]
+    out = []
+    for (row, _n), holders in _rows_by_name(held):
+        holding = {run for run, _ in holders}
+        if len(holding) < len(runs):
+            out.append((row, [run for run in runs if run not in holding]))
+    return out
 
 
 def past_cold_start(s: Series) -> Series:
@@ -441,9 +482,11 @@ def past_cold_start(s: Series) -> Series:
 
 
 def _drawn(pairs: Pairs, name: str, held: list[tuple[str, Series]], runs: str, colour_by: str,
-           points: bool, x: str) -> Panel:
+           points: bool, x: str, alone: bool | None = None) -> Panel:
     """:func:`chart_of`'s panel over ``held``, its runs' Series of the panel (or of one of its
-    rows), before its axes are finished."""
+    rows), before its axes are finished; drawn as one run's when ``alone`` (``None``: when
+    ``held`` is one run). A row one run of several holds is not drawn alone: it keeps that
+    run's colour (1.32)."""
     first = held[0][1]
     dots = bool(points)
     x_label = first.x_label if x == "own" else INDEX_LABEL
@@ -453,8 +496,11 @@ def _drawn(pairs: Pairs, name: str, held: list[tuple[str, Series]], runs: str, c
         if why:
             raise ValueError(f"panel {name!r} cannot be pooled by {_POOL_WORDS[runs]}: {why}")
         by_run = dict(held)
-        groups = [(words, [(run, by_run[run]) for run in members])
+        # a row some runs lack is pooled over the runs that hold it (1.32): a group with none of
+        # them is left out
+        groups = [(words, [(run, by_run[run]) for run in members if run in by_run])
                   for words, members in _groups(pairs)]
+        groups = [(words, group) for words, group in groups if group]
         pooled = [_pooled(group, runs, None if len(groups) == 1 else g, x, dots)
                   for g, (_, group) in enumerate(groups)]
         lines, bands = _across_groups(groups, pooled, runs, len(held))
@@ -464,7 +510,7 @@ def _drawn(pairs: Pairs, name: str, held: list[tuple[str, Series]], runs: str, c
         panel = Panel(name, x_label,
                       (Axes(first.y_label, lines, bands, refs, _rings(first)),),
                       first.doc)
-    elif len(held) == 1:
+    elif len(held) == 1 if alone is None else alone:
         panel = Panel(name, x_label,
                       (Axes(first.y_label, *_alone(first, _x(first, x), dots, held[0][0], x)),),
                       first.doc)
