@@ -294,7 +294,7 @@ against one axis. Beyond its traces it may declare:
 | `points` | each sample a dot, for samples that are events |
 | `split` | a row per run, for a chart of one run |
 | `stacked` | the traces are shares of one whole, drawn as stacked areas |
-| `rows` | stacked axes over one abscissa, each row a `Series` of its own |
+| `rows` | stacked axes over one abscissa, each row a `Series` of its own. Several runs' rows are matched by row name (from 1.32): a row only some runs hold is drawn with those, and the card names the others, so a chart need not be named by the settings that change its rows |
 | `colours` | one `"#rrggbb"` per trace, kept on every chart, each run a shade of it |
 | `cold_start_end` | where the run's cold start ends: the chart is drawn from there unless its card's Cold start switch is on |
 | `equal_aspect`, `rings`, `marks` | a chart of a plane: one unit along each axis, circles about the origin `(label, radius)`, named places `(label, x, y)` |

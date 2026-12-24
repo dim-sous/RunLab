@@ -75,7 +75,9 @@ _ALLOWED = {# the declared project: its pieces, and its command and title -- wor
             # tell the runs apart, a number card's colours; each run's chart built once for all
             # the cards of one drawing (1.26)
             "runlab.figure.chart": {"chart_of", "sweep_of", "pool_refusal", "distinct",
-                                    "series_of", "INDEX_LABEL", "telling", "panels_held"},
+                                    "series_of", "INDEX_LABEL", "telling", "panels_held",
+                                    # the rows of a chart some runs lack, for its foot (1.32)
+                                    "rows_lacking"},
             # why a card's chart cannot take a logarithmic axis, and the numbers on it as the
             # table a card shows in its place: both read off the panel the figure layer built
             "runlab.figure.render": {"log_refusal", "table_of"},

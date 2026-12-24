@@ -40,7 +40,7 @@ import panel as pn
 
 from runlab.cli import folder_of
 from runlab.figure.chart import (INDEX_LABEL, chart_of, distinct, panels_held, pool_refusal,
-                                 series_of, sweep_of, telling)
+                                 rows_lacking, series_of, sweep_of, telling)
 from runlab.figure.draw import draw, draw_sweep
 from runlab.figure.own import library_dir, own_figure, own_page, save_page
 from runlab.figure.render import log_refusal, table_of
@@ -1493,6 +1493,14 @@ class Lab:
         words = list(refused)
         if without and held:
             words.append(say_n("cards.chart_without", len(without), runs=", ".join(without)))
+            # how each run left out departs from its piece's code, as the run table says it
+            # (1.32): a field saved before its chart's is filled by a re-fly
+            notes = {r["name"]: r["notes"] for r in self.runs()}
+            words += [say("cards.departs", run=n, notes="; ".join(notes[n]))
+                      for n in without if notes.get(n)]
+        if held:
+            words += [say_n("cards.row_without", len(runs), row=row, runs=", ".join(runs))
+                      for row, runs in rows_lacking(held, card.chart)]
         foot, warn = " · ".join(words), bool(words)
         if ctx.runs:
             keywords = {**shaping.draw_keywords(card, ctx), "words": _WORDS}

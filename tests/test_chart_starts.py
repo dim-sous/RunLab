@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from runlab import Series
-from runlab.figure.chart import chart_of
+from runlab.figure.chart import chart_of, rows_lacking
 from runlab.figure.render import render
 from runlab.figure.style import INK_SECONDARY, NEUTRAL, series_color, shade
 from runlab.figure.twin import figure_of
@@ -41,6 +41,45 @@ def _rows(k: float = 1.0) -> Series:
                traces=(("speed", k * X),), refs=(("cruise", 0.5),)),
         Series(name="height", x=X, x_label="t [s]", y_label="height [m]",
                traces=(("height", 2.0 * k * X),))))
+
+
+class _Pooled(_Run):
+    """A record of the made-up piece with the wave's settings, so its runs can be pooled."""
+    component = "wave"
+
+    def __init__(self, *panels: Series, seed: int = 0) -> None:
+        from tests.toy import wave
+        super().__init__(*panels)
+        self.config = wave.Config(seed=seed)
+
+
+def _named_rows(*names: str, k: float = 1.0) -> Series:
+    return Series(name="both", x=X, x_label="t [s]", y_label="", pooled=("mean", "rms"),
+                  rows=tuple(
+        Series(name=n, x=X, x_label="t [s]", y_label=f"{n} [m]", traces=((n, k * X),))
+        for n in names))
+
+
+def test_rows_are_matched_across_runs_by_their_names_not_their_places() -> None:
+    """1.32: a row both runs hold is drawn with both, a row one holds with it alone, in its own
+    colour; the rows in the first run's order, a later run's own after them. On 1.29 these runs
+    were refused ("different numbers of rows") or, of equal count, drawn place by place."""
+    pairs = [("a", _Run(_named_rows("speed", "height"))),
+             ("b", _Run(_named_rows("depth", "speed", k=2.0)))]
+    panel = chart_of(pairs, "both")
+    assert [ax.y_label for ax in panel.axes] == ["speed [m]", "height [m]", "depth [m]"]
+    assert [[line.label for line in ax.lines] for ax in panel.axes] == [["a", "b"], ["a"], ["b"]]
+    colour = {line.label: line.color for line in panel.axes[0].lines}
+    assert panel.axes[1].lines[0].color == colour["a"] and panel.axes[2].lines[0].color == colour["b"], \
+        "a run wears its own colour on a row only it holds"
+    assert rows_lacking(pairs, "both") == [("height", ["b"]), ("depth", ["a"])]
+    same = [("a", _Run(_rows())), ("b", _Run(_rows(2.0)))]
+    assert rows_lacking(same, "both") == []
+    pooled = [("a", _Pooled(_named_rows("speed", "height"))),
+              ("b", _Pooled(_named_rows("speed", k=2.0), seed=1))]
+    mean = chart_of(pooled, "both", runs="mean")
+    assert [ax.y_label for ax in mean.axes] == ["speed [m]", "height [m]"]
+    assert len(mean.axes[1].lines) == 1, "a row pooled over the runs that hold it"
 
 
 def test_a_chart_of_events_starts_as_dots_and_can_be_drawn_as_lines() -> None:
